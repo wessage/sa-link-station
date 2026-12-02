@@ -73,9 +73,12 @@ async function check(manual) {
   try {
     const remote = await getJSON(UPDATE_BASE + 'app-update.json?t=' + Date.now());
     store.set('lastCheck', Date.now());
-    if (!(remote.version > running())) { set({ status: 'current', remote }); return; }
     const b = st.bundled || {};
-    const needsInstall = remote.ejsVersion !== b.ejsVersion || (remote.native || 1) > (b.native || 1) || store.get('swOK', null) !== true;
+    // emulator files only arrive with a new app install, so a changed set of them (a new core, say) needs one
+    const ejsKey = (m) => (m.ejsVersion || '') + '|' + (m.ejsFiles || []).map((f) => f.join(':')).join(',');
+    const newEmulators = ejsKey(remote) !== ejsKey(b);
+    if (!(remote.version > running())) { set({ status: newEmulators ? 'install' : 'current', remote }); return; }
+    const needsInstall = newEmulators || (remote.native || 1) > (b.native || 1) || store.get('swOK', null) !== true;
     if (needsInstall) { set({ status: 'install', remote }); return; }
     await download(remote);
     if (!manual) S.toast && S.toast(`Updated to build ${remote.version}`);
@@ -183,7 +186,7 @@ function render() {
       offline: `You have build ${v}. You’re offline, so updates wait until you’re back online.`,
       downloading: `Downloading build ${r && r.version}.`,
       ready: `Updated to build ${r && r.version}. Restart to use it everywhere.`,
-      install: `Build ${r && r.version} is out and needs a new app install. Your games and saves stay when you install it over this one.`,
+      install: `Build ${r && r.version} has new emulators, so it needs a new app install. Your games and saves stay when you install it over this one.`,
       error: `Couldn’t check for updates: ${st.msg}`,
     }[st.status] || `You have build ${v}.`;
     box.append(el('p', null, line));
