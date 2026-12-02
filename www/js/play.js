@@ -62,7 +62,7 @@ function ejsEngine() {
     async start(blob, name, biosBlob) {
       const s = settings();
       Object.assign(window, {
-        EJS_player: '#game', EJS_core: game.core || con.core, EJS_gameUrl: new File([blob], con.id === 'arcade' ? arcadeName(name) : name), EJS_gameName: game.id,
+        EJS_player: '#game', EJS_core: game.core || con.core, EJS_gameUrl: new File([blob], con.id === 'arcade' ? arcadeName(name) : con.id === 'dos' ? dosName(name) : name), EJS_gameName: game.id,
         EJS_pathtodata: 'ejs/', EJS_startOnLoaded: true, EJS_color: '#ffc83d', EJS_backgroundColor: '#0b1414',
         EJS_volume: s.volume, EJS_threads: !!(con.threads && isolated), EJS_askBeforeExit: false, EJS_fixedSaveInterval: 8000,
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
@@ -217,6 +217,8 @@ function nativeEngine() {
 // FinalBurn Neo and MAME run different arcade games, Beetle PSX draws sharper 3D than PCSX ReARMed, and so on.
 // A game that fails to start moves on to the console's next emulator by itself; the one that works is kept.
 // arcade emulators find the game by its zip name, so undo a browser's "ssprint (1).zip" and capitals
+// DOS can only run programs with short 8.3 names, so "my-game-v2.exe" becomes MYGAMEV2.EXE
+const dosName = (n) => { const m = n.match(/^(.*)\.(exe|com|bat)$/i); return m ? (m[1].replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'GAME').toUpperCase() + '.' + m[2].toUpperCase() : n; };
 const arcadeName = (n) => n.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').toLowerCase();
 const coreName = (v) => ((con.cores || []).find(([c]) => c === v) || [v, v])[1];
 async function saveCore(core, tried) {
