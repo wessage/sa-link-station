@@ -136,7 +136,8 @@ $('#sysfile').addEventListener('change', async () => {
 // ---------- adding games ----------
 $('#addBtn').addEventListener('click', () => {
   const i = $('#file'); i.value = '';
-  i.accept = current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';
+  // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
+  i.accept = BUILD.platform === 'android' ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';
   i.click();
 });
 const cleanTitle = (n) => n.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s*[\[(][^\])]*[\])]/g, '').replace(/\s+/g, ' ').trim() || n;
