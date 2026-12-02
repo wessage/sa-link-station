@@ -15,13 +15,27 @@ NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis
 
 PSP runs in the Windows app only for now, because its emulator needs multi-threading that Android's web view doesn't allow.
 
+**Add console** on the shelf also lists GameCube, Wii, Wii U, Switch, PlayStation 2, PlayStation 3, Dreamcast, 3DS and Xbox. They can't run games yet: you can add them, import games, BIOS, firmware and keys, and they're ready for when an emulator is wired in (see `EXTRA` in `www/js/consoles.js`). Any console can be hidden from the shelf.
+
 ## Games and system files
 
-No games, BIOS, firmware or keys are included. Add game files you own from each console's page. Consoles that need a BIOS (Sega CD, Lynx, 3DO) have a **System files** list where you add the file from your own console; optional ones (PlayStation, GBA, DS, Saturn) work without one.
+No commercial games, BIOS, firmware or keys are included. Add game files you own from each console's page: pick files, pick a whole folder, or drop them onto the page. Each console's **Setup** shows its BIOS, firmware and key slots and which ones are still needed.
+
+**Free games** are homebrew and open-source games their makers allow anyone to share, each labelled with its license. They're downloaded from the makers' own GitHub releases during the build (`scripts/free-games.json`). **Add** keeps a copy on your device.
+
+**Search** (top of the page, or press `/`) finds games on every console, filtered by console and by free or your own files. **Continue playing** picks up where you left off: leaving a game saves your progress, and the time you've played is tracked per game.
 
 ## Controls
 
-Each console gets its own touch layout. Face buttons sit close together: touch the gap between two buttons to press both (run and jump with one thumb), or slide across them. Button size and spacing are in **Controls**. Keyboards and USB/Bluetooth gamepads work too.
+Each console gets its own touch layout, big by default. Face buttons sit close together: touch the gap between two buttons to press both (run and jump with one thumb), or slide across them.
+
+**Customize controls** (on a console's page, or Layout while playing) lets you drag any button, resize buttons one at a time, change button, D-pad and stick size, spacing and see-through, snap to a grid, pick a preset (Standard, Large, Fighting, Compact) and reset to default. Layouts are saved per console, separately for upright and sideways; sizes can be saved for every console at once.
+
+USB and Bluetooth controllers are detected automatically (the touch buttons hide while one is connected) and can be remapped in **Controls**. Keyboards work too.
+
+## Style and plugins
+
+**Style** has background themes, your own background picture, blur, dimming and card see-through. **Plugins** add sounds, an FPS meter, a banner, bigger text or square corners. You can load your own `.json` or `.js` plugin: script plugins run in a sandboxed frame with a small message API, and one that crashes or stops answering is switched off without affecting the app. The plugin API is described in the Style panel.
 
 ## How it's built
 

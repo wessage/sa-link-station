@@ -80,6 +80,50 @@ const CONSOLES = [
     pad: { left: ['dpad'], face: [b(0, '1', 0, 0.7, SUN), b(8, '2', 1, 0.45, CORAL), b(11, '3', 2, 0.2, MINT), b(1, '4', 0, -0.32, GREY, 0.85), b(9, '5', 1, -0.57, GREY, 0.85), b(10, '6', 2, -0.82, GREY, 0.85)],
       center: [{ i: 2, t: 'Coin' }, start()] } },
 ];
-const byId = {}; for (const c of CONSOLES) byId[c.id] = c;
-G.SALINK = Object.assign(G.SALINK || {}, { CONSOLES, consoleById: (id) => byId[id] });
+
+// Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:
+// you can set them up, import games and system files, and they'll be ready when a core is wired in
+// (set `core` to an EmulatorJS core name or connect another runtime in play.js).
+const EXTRA = [
+  { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true,
+    pad: { left: ['stick', 'dpad'], face: [b(8, 'A', 0.7, 0.9, MINT, 1.3), b(0, 'B', -0.35, 1.45, CORAL, 0.8), b(9, 'X', 1.75, 0.55, GREY, 0.8), b(1, 'Y', 0.55, -0.25, GREY, 0.8)],
+      shoulders: [{ i: 12, t: 'L' }, { i: 11, t: 'Z' }, { i: 13, t: 'R' }], center: [start()] },
+    bios: [{ f: 'IPL.bin', d: 'Boot menu from your console', type: 'BIOS' }] },
+  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'x' }, { i: 1, t: 'y' }, { i: 8, t: 'a' }, { i: 0, t: 'b' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), { i: 14, t: 'Home' }, start('+')] },
+    bios: [{ f: 'NAND backup folder', d: 'System menu and saves from your console', type: 'Firmware', folder: true }] },
+  { id: 'wiiu', name: 'Wii U', full: 'Nintendo Wii U', short: 'WIIU', color: '#7fd0ff', ext: ['wua', 'wud', 'wux', 'rpx', 'iso'], aspect: 16 / 9, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), start('+')] },
+    bios: [{ f: 'keys.txt', d: 'Disc keys for .wud and .wux files', type: 'Keys' }, { f: 'otp.bin', d: 'From your console', type: 'Keys' }, { f: 'seeprom.bin', d: 'From your console', type: 'Keys' }] },
+  { id: 'switch', name: 'Switch', full: 'Nintendo Switch', short: 'NSW', color: '#ff6b6b', ext: ['nsp', 'xci', 'nca', 'nro', 'nso'], aspect: 16 / 9, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), start('+')] },
+    bios: [{ f: 'prod.keys', d: 'From your own console', type: 'Keys', req: true }, { f: 'title.keys', d: 'From your own console', type: 'Keys' },
+      { f: 'Firmware folder', d: 'System firmware from your console', type: 'Firmware', folder: true }] },
+  { id: 'ps2', name: 'PlayStation 2', full: 'PlayStation 2', short: 'PS2', color: '#8fa6d8', ext: ['iso', 'chd', 'cso', 'bin', 'cue', 'gz'], aspect: 4 / 3, soon: true,
+    pad: { left: ['dpad', 'stick'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
+    bios: [{ f: 'PS2 BIOS', d: 'The .bin BIOS file from your console (any name)', type: 'BIOS', req: true, any: true }] },
+  { id: 'ps3', name: 'PlayStation 3', full: 'PlayStation 3', short: 'PS3', color: '#c3c9d6', ext: ['pkg', 'iso', 'rap', 'edat'], aspect: 16 / 9, soon: true,
+    pad: { left: ['dpad', 'stick'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
+    bios: [{ f: 'PS3UPDAT.PUP', d: 'System firmware file', type: 'Firmware', req: true }, { f: 'License files (.rap)', d: 'For digital games you own', type: 'Keys', any: true }] },
+  { id: 'dreamcast', name: 'Dreamcast', full: 'Sega Dreamcast', short: 'DC', color: '#f0a35e', ext: ['cdi', 'gdi', 'chd', 'cue'], aspect: 4 / 3, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'Y' }, { i: 1, t: 'X' }, { i: 8, t: 'B' }, { i: 0, t: 'A' }, [SUN, SKY, CORAL, MINT]), shoulders: [{ i: 12, t: 'L' }, { i: 13, t: 'R' }], center: [start()] },
+    bios: [{ f: 'dc_boot.bin', d: 'Dreamcast BIOS', type: 'BIOS', req: true }, { f: 'dc_flash.bin', d: 'Dreamcast flash', type: 'BIOS' }] },
+  { id: '3ds', name: '3DS', full: 'Nintendo 3DS', short: '3DS', color: '#ff8a8a', ext: ['3ds', 'cci', 'cxi', 'cia'], aspect: 5 / 6, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel(), start()] },
+    bios: [{ f: 'aes_keys.txt', d: 'Only for encrypted games', type: 'Keys' }] },
+  { id: 'xbox', name: 'Xbox', full: 'Original Xbox', short: 'XBX', color: '#8fd46b', ext: ['iso', 'xiso'], aspect: 4 / 3, soon: true,
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'Y' }, { i: 1, t: 'X' }, { i: 8, t: 'B' }, { i: 0, t: 'A' }, [SUN, SKY, CORAL, LIME]), shoulders: [{ i: 12, t: 'LT' }, { i: 13, t: 'RT' }], center: [sel('Back'), start()] },
+    bios: [{ f: 'mcpx_1.0.bin', d: 'From your console', type: 'BIOS', req: true }, { f: 'Complex_4627.bin', d: 'Console BIOS', type: 'BIOS', req: true }, { f: 'xbox_hdd.qcow2', d: 'Hard drive image', type: 'Firmware' }] },
+];
+for (const c of EXTRA) c.extra = true;
+const ALL = [...CONSOLES, ...EXTRA];
+for (const c of ALL) for (const f of c.bios || []) f.type = f.type || 'BIOS';
+const byId = {}; for (const c of ALL) byId[c.id] = c;
+// which consoles show on the shelf: the standard set plus any the person added, minus any they hid
+const shelf = () => {
+  const st = (G.SALINK.store && G.SALINK.store.get('shelf', null)) || {};
+  const added = st.added || [], hidden = st.hidden || [];
+  return ALL.filter((c) => (c.extra ? added.includes(c.id) : !hidden.includes(c.id)));
+};
+G.SALINK = Object.assign(G.SALINK || {}, { CONSOLES, EXTRA, ALL_CONSOLES: ALL, shelfConsoles: shelf, consoleById: (id) => byId[id] });
 })(typeof window !== 'undefined' ? window : globalThis);

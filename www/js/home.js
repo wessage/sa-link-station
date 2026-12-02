@@ -1,15 +1,23 @@
-// SA LINK STATION — home: console shelf, games, system files, control settings
+// SA LINK STATION — home page
+// Sections: global search, continue playing, free games, console shelf, console page (games + setup),
+// console manager, style and plugins, controls (touch defaults + physical controller mapping).
 {
 'use strict';
-const { CONSOLES, consoleById, DB, settings, saveSettings, zipStore, hash, ago, sizeText, Controller } = window.SALINK;
+const S = window.SALINK;
+const { consoleById, DB, store, settings, saveSettings, zipStore, hash, ago, sizeText, Controller, stats, playtime, look, plugins, gamepad } = S;
 const BUILD = window.SALINK_BUILD || { ejs: false, platform: 'web' };
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const btn = (cls, txt, on) => { const b = el('button', cls, txt); b.type = 'button'; if (on) b.addEventListener('click', on); return b; };
 let toastT = 0;
-const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); };
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); };
+S.toast = toast; // plugins use this too
+const badge = (c) => { const b = el('span', 'cbadge', c ? c.short : '?'); if (c) b.style.setProperty('--c', c.color); return b; };
 
+// ---------- which consoles can run here ----------
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 function availability(c) {
+  if (c.soon) return { ok: false, why: 'Setup only', long: `SA LINK STATION can’t run ${c.name} games yet. You can set it up now and add games, and they’ll be ready when support arrives` };
   if (BUILD.ejs) {
     if (c.threads && !isolated) return { ok: false, why: 'Windows app only', long: 'Plays in the Windows app' };
     return { ok: true };
@@ -17,171 +25,283 @@ function availability(c) {
   if (c.native) return { ok: true };
   return { ok: false, why: 'Needs the app', long: 'Plays in the Android and Windows app' };
 }
-const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', builtin: true, author: 'SA LINK STATION', about: 'The demo cartridge that comes with the console.', license: 'free to share' };
-let games = [], files = [], free = [], current = null, preview = null;
+const statusOf = (c) => { const av = availability(c); return av.ok ? ['ok', 'Plays here'] : c.soon ? ['soon', 'Setup only'] : ['opt', av.why]; };
 
+// ---------- data ----------
+const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', builtin: true, author: 'SA LINK STATION', kind: 'Demo',
+  about: 'The demo cartridge that comes with the console.', license: 'Free to share', size: Math.round(((window.NOVA_DEMO_ROM || '').length * 3) / 4) };
+let games = [], files = [], free = [], current = null, preview = null;
 async function load() {
   games = (await DB.all('games')) || [];
-  files = (await DB.all('files')) || [];
+  files = ((await DB.all('files')) || []).filter((f) => f.console !== '_look');
   try { const r = await fetch('free/catalog.json'); if (r.ok) free = await r.json(); } catch (e) { free = []; }
   if (!Array.isArray(free)) free = [];
 }
-const freeFor = (id) => [...(id === 'segaMD' ? [DEMO] : []), ...free.filter((g) => g.console === id)];
-const gamesFor = (id) => games.filter((g) => g.console === id).sort((a, b) => (b.played || b.added) - (a.played || a.added));
+const freeList = () => [DEMO, ...free];
+const kindOf = (f) => f.kind || (f.builtin ? 'Demo' : 'Open source');
+const libId = (f) => 'lib-' + f.id;
+const inLibrary = (f) => f.builtin || games.some((g) => g.id === libId(f));
+const freePlayId = (f) => (f.builtin ? f.id : 'free-' + f.id);
+const freeFor = (id) => freeList().filter((g) => g.console === id);
+const gamesFor = (id) => games.filter((g) => g.console === id).sort((a, b) => lastPlayed(b) - lastPlayed(a) || a.title.localeCompare(b.title));
+const lastPlayed = (g) => { const s = stats.get(g.id); return (s && s.played) || g.played || 0; };
 
+function play(id, resume) {
+  store.set('resume', resume ? id : '');
+  store.set('play', id);
+  location.href = 'play.html#' + id;
+}
+async function thumbFor(id) { try { return await DB.get('saves', id + ':thumb'); } catch (e) { return null; } }
+function progressText(id) {
+  const s = stats.get(id); if (!s || !s.played) return '';
+  return `Played ${ago(s.played)}` + (s.time ? `, ${playtime(s.time)} in all` : '');
+}
+
+// ---------- continue playing ----------
+async function renderContinue() {
+  const all = stats.all(), box = $('#continue'), wrap = $('#continueWrap');
+  const exists = (id) => id === 'starlight' || games.some((g) => g.id === id) || free.some((f) => 'free-' + f.id === id);
+  const list = Object.entries(all).filter(([id, s]) => s.played && exists(id)).sort((a, b) => b[1].played - a[1].played).slice(0, 10);
+  box.textContent = ''; wrap.hidden = !list.length;
+  for (const [id, s] of list) {
+    const c = consoleById(s.console);
+    const card = btn('ccard glass', null, () => play(id, !!s.auto));
+    const shot = el('span', 'shot');
+    const th = await thumbFor(id);
+    if (th) shot.style.backgroundImage = `url("${String(th).replace(/["\\]/g, '')}")`; else shot.append(el('span', null, c ? c.name : ''));
+    shot.append(badge(c), el('span', 'go', s.auto ? 'Resume' : 'Play'));
+    const info = el('span', 'info');
+    info.append(el('span', 't', s.title || id), el('span', 'm', progressText(id)));
+    card.setAttribute('aria-label', `${s.auto ? 'Resume' : 'Play'} ${s.title || id}`);
+    card.append(shot, info); box.append(card);
+  }
+}
+
+// ---------- free games ----------
+function freeCard(f) {
+  const c = consoleById(f.console); if (!c) return null;
+  const av = availability(c), card = el('article', 'fcard glass');
+  const band = el('div', 'band'); band.style.setProperty('--c', c.color);
+  band.append(badge(c), el('span', 'kind', kindOf(f)));
+  const body = el('div', 'body');
+  const lic = el('div', 'lic', f.license + '. ');
+  if (!f.builtin) { const a = el('a', null, 'License'); a.href = 'free/licenses/' + encodeURIComponent(f.id) + '.txt'; a.target = '_blank'; a.rel = 'noopener'; lic.append(a); }
+  body.append(el('div', 't', f.title), el('div', 'by', 'by ' + f.author), lic,
+    el('div', 'st', `${sizeText(f.size || 0)}, ${inLibrary(f) && !f.builtin ? 'saved on this device' : av.ok ? 'plays here' : av.why.toLowerCase()}`));
+  const acts = el('div', 'acts');
+  const p = btn('play', 'Play', () => play(inLibrary(f) && !f.builtin ? libId(f) : freePlayId(f)));
+  p.disabled = !av.ok; if (!av.ok) p.title = av.long;
+  acts.append(p);
+  if (!f.builtin) {
+    const a = btn('ghost', inLibrary(f) ? 'Added' : 'Add', () => addFree(f, a));
+    a.disabled = inLibrary(f); a.setAttribute('aria-label', inLibrary(f) ? `${f.title} is in your games` : `Add ${f.title} to your games`);
+    acts.append(a);
+  }
+  body.append(acts); card.append(band, body);
+  return card;
+}
+function renderFreeStrip() {
+  const box = $('#freeStrip'); box.textContent = '';
+  for (const f of freeList()) { const c = freeCard(f); if (c) box.append(c); }
+  $('#freeWrap').hidden = !box.children.length;
+}
+// "Add" keeps a copy on this device, so it plays offline and shows up under your games
+async function addFree(f, b) {
+  try {
+    if (b) { b.disabled = true; b.textContent = 'Adding'; }
+    const r = await fetch('free/' + f.file); if (!r.ok) throw new Error('download failed');
+    const blob = await r.blob();
+    const g = { id: libId(f), console: f.console, title: f.title, name: f.file, blob, size: blob.size, added: Date.now(), author: f.author, license: f.license, kind: kindOf(f), freeId: f.id };
+    await DB.put('games', g);
+    games = games.filter((x) => x.id !== g.id).concat(g);
+    toast(`Added ${f.title} to your games`);
+  } catch (e) { toast(`Couldn’t add ${f.title}. Check your connection and try again.`); }
+  refreshAll();
+}
+
+// ---------- console shelf ----------
+function shelfState() { return Object.assign({ added: [], hidden: [] }, store.get('shelf', {})); }
 function renderGrid() {
   const grid = $('#grid'); grid.textContent = '';
-  for (const c of CONSOLES) {
-    const av = availability(c), n = gamesFor(c.id).length + freeFor(c.id).length;
-    const t = el('button', 'cart' + (av.ok ? '' : ' off')); t.type = 'button';
+  const list = S.shelfConsoles();
+  for (const c of list) {
+    const av = availability(c), n = gamesFor(c.id).length + freeFor(c.id).filter((f) => !inLibrary(f) || f.builtin).length;
+    const t = btn('cart' + (av.ok ? '' : ' off') + (c.soon ? ' soon' : ''), null, () => select(c.id, true));
     t.style.setProperty('--c', c.color);
-    t.setAttribute('aria-current', String(current && current.id === c.id));
+    t.setAttribute('aria-current', String(!!current && current.id === c.id));
     const lab = el('span', 'lab');
     lab.append(el('span', 's', c.short), el('span', 'n', c.name), el('span', 'c', av.ok ? (n ? n + (n === 1 ? ' game' : ' games') : 'No games yet') : av.why));
     t.append(lab);
-    t.addEventListener('click', () => select(c.id, true));
     grid.append(t);
   }
-  $('#shelfSub').textContent = `${CONSOLES.length} consoles. Add your own game files to any of them.`;
+  const add = btn('cart addc', null, () => openSheet('conSheet'));
+  add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  add.append(el('span', null, 'Add console'));
+  grid.append(add);
+  const playable = list.filter((c) => availability(c).ok).length;
+  $('#shelfSub').textContent = `${list.length} consoles on your shelf, ${playable} play right here. Add your own game files to any of them.`;
 }
 
+// ---------- console page ----------
 function select(id, open) {
-  const c = consoleById(id) || CONSOLES[0];
+  const c = consoleById(id) || S.shelfConsoles()[0] || S.CONSOLES[0];
   current = c;
-  SALINK.store.set('console', c.id);
-  try { history.replaceState(null, '', '#' + c.id); } catch (e) { location.hash = c.id; }
+  store.set('console', c.id);
+  try { history.replaceState(null, '', '#' + c.id); } catch (e) { /* file:// */ }
   $('#dBadge').textContent = c.short; $('#dBadge').style.setProperty('--c', c.color);
   $('#dName').textContent = c.name; $('#dFull').textContent = c.full;
-  $('#dExt').textContent = 'Takes ' + c.ext.map((x) => '.' + x).join(', ') + ' files.';
-  const av = availability(c), warn = $('#dWarn');
-  const notes = [];
-  if (!av.ok) notes.push(av.long + '. You can add games now and they’ll be ready there.');
+  const [cls, txt] = statusOf(c); const chip = $('#dStatus'); chip.className = 'chip ' + cls; chip.textContent = txt;
+  const fx = $('#dExt'); fx.textContent = '';
+  for (const x of c.ext) fx.append(el('code', null, '.' + x));
+  const av = availability(c), notes = [];
+  if (!av.ok) notes.push(av.long + (c.soon ? '.' : '. You can add games now and they’ll be ready there.'));
   if (c.note) notes.push(c.note + '.');
-  warn.hidden = !notes.length; warn.textContent = notes.join(' ');
+  $('#dWarn').hidden = !notes.length; $('#dWarn').textContent = notes.join(' ');
+  $('#editLayout').href = 'play.html#edit-' + c.id;
+  $('#hideConsole').textContent = c.extra ? 'Remove from shelf' : 'Hide from shelf';
   renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
   if (open) $('#detail').classList.add('open');
 }
-
+function renderFree() {
+  const box = $('#free'), list = freeFor(current.id);
+  box.textContent = ''; $('#freeHead').hidden = box.hidden = !list.length;
+  const av = availability(current);
+  for (const f of list) {
+    const row = el('div', 'game'), info = el('div');
+    info.append(el('div', 't', f.title), el('div', 'm', `${kindOf(f)} by ${f.author}. ${f.license}. ${sizeText(f.size || 0)}`));
+    const acts = el('div', 'acts');
+    const p = btn('play', 'Play', () => play(inLibrary(f) && !f.builtin ? libId(f) : freePlayId(f)));
+    p.disabled = !av.ok;
+    acts.append(p);
+    if (!f.builtin && !inLibrary(f)) { const a = btn('ghost', 'Add', () => addFree(f, a)); a.setAttribute('aria-label', 'Add ' + f.title); acts.append(a); }
+    const th = el('div', 'th'); th.append(badge(current));
+    row.append(th, info, acts); box.append(row);
+  }
+}
 function renderGames() {
   const box = $('#games'); box.textContent = '';
   const list = gamesFor(current.id), av = availability(current);
-  if (!list.length) { box.append(el('div', 'empty', `None yet. Tap Add games and pick ${current.name} game files from your phone or computer.`)); return; }
-  for (const g of list) {
-    const row = el('div', 'game');
-    const info = el('div');
-    info.append(el('div', 't', g.title), el('div', 'm', (g.builtin ? 'Built in' : sizeText(g.size || 0)) + (g.played ? ', played ' + ago(g.played) : '')));
-    const acts = el('div', 'acts');
-    const p = el('button', 'play', 'Play'); p.type = 'button';
-    p.disabled = !av.ok; if (!av.ok) p.style.opacity = '.4';
-    p.addEventListener('click', () => play(g));
-    acts.append(p);
-    if (!g.builtin) {
-      const rm = el('button', 'rm', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + g.title);
-      rm.addEventListener('click', async () => {
-        if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = 'Remove'; setTimeout(() => { rm.classList.remove('armed'); rm.textContent = '✕'; }, 2500); return; }
-        await DB.del('games', g.id); games = games.filter((x) => x.id !== g.id); renderGames(); renderGrid(); toast('Removed ' + g.title);
-      });
-      acts.append(rm);
-    }
-    row.append(info, acts); box.append(row);
+  if (!list.length) {
+    box.append(el('div', 'empty', current.soon
+      ? `None yet. Add ${current.name} games now and they’ll be ready when support arrives.`
+      : `None yet. Tap Add games and pick ${current.name} game files, or add a whole folder.`));
+    return;
   }
+  for (const g of list) box.append(gameRow(g, av));
 }
-function renderFree() {
-  const box = $('#free'), head = $('#freeHead'), list = freeFor(current.id), av = availability(current);
-  box.textContent = ''; head.hidden = box.hidden = !list.length;
-  for (const g of list) {
-    const row = el('div', 'game');
-    const info = el('div');
-    const meta = el('div', 'm', `by ${g.author}, ${g.license}. `);
-    if (!g.builtin) { const lic = el('a', 'lic', 'License'); lic.href = 'free/licenses/' + encodeURIComponent(g.id) + '.txt'; lic.target = '_blank'; lic.rel = 'noopener'; meta.append(lic); }
-    info.append(el('div', 't', g.title), el('div', 'm', g.about), meta);
-    const acts = el('div', 'acts');
-    const p = el('button', 'play', 'Play'); p.type = 'button';
-    p.disabled = !av.ok; if (!av.ok) p.style.opacity = '.4';
-    p.addEventListener('click', () => play({ id: g.builtin ? g.id : 'free-' + g.id }));
-    acts.append(p); row.append(info, acts); box.append(row);
-  }
-}
-function renderFreeStrip() {
-  const box = $('#freeStrip'), wrap = $('#freeWrap');
-  box.textContent = '';
-  const all = [DEMO, ...free];
-  wrap.hidden = false;
-  for (const g of all) {
-    const c = consoleById(g.console); if (!c) continue;
-    const b = el('button', 'fcart'); b.type = 'button'; b.style.setProperty('--c', c.color);
-    b.append(el('span', 's', c.short), el('span', 'n', g.title));
-    b.addEventListener('click', () => select(c.id, true));
-    box.append(b);
-  }
-}
-function play(g) {
-  try { localStorage.setItem('salink:play', g.id); } catch (e) { /* ignore */ }
-  location.href = 'play.html#' + g.id;
+function gameRow(g, av) {
+  const s = stats.get(g.id) || {};
+  const row = el('div', 'game'), th = el('div', 'th'), info = el('div');
+  thumbFor(g.id).then((t) => { if (t) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
+  const meta = [g.freeId ? kindOf(g) : sizeText(g.size || 0)];
+  const pt = progressText(g.id); if (pt) meta.push(pt);
+  if (s.auto) meta.push('progress saved');
+  const t = el('div', 't', g.title);
+  if (g.freeId) t.append(el('span', 'tag free', 'Free'));
+  info.append(t, el('div', 'm', meta.join(', ')));
+  const acts = el('div', 'acts');
+  const p = btn('play', s.auto ? 'Resume' : 'Play', () => play(g.id, !!s.auto));
+  p.disabled = !av.ok; if (!av.ok) p.title = av.long;
+  acts.append(p);
+  if (s.auto && av.ok) acts.append(btn('ghost', 'Restart', () => play(g.id, false)));
+  const rm = btn('rm', '✕', async () => {
+    if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = 'Remove'; setTimeout(() => { rm.classList.remove('armed'); rm.textContent = '✕'; }, 2500); return; }
+    await DB.del('games', g.id); games = games.filter((x) => x.id !== g.id); stats.remove(g.id);
+    refreshAll(); toast('Removed ' + g.title);
+  });
+  rm.setAttribute('aria-label', 'Remove ' + g.title);
+  acts.append(rm);
+  row.append(th, info, acts);
+  return row;
 }
 
+// ---------- setup: BIOS, firmware, keys ----------
+const TYPES = ['BIOS', 'Firmware', 'Keys'];
+const slotFiles = (mine, bf) => mine.filter((f) => f.slot === bf.f || (!f.slot && f.name.toLowerCase() === bf.f.toLowerCase()));
 function renderFiles() {
-  const box = $('#files'); box.textContent = '';
-  const mine = files.filter((f) => f.console === current.id);
-  const expected = current.bios || [];
-  for (const bf of expected) {
-    const have = mine.find((f) => f.name === bf.f);
-    const row = el('div', 'file'), info = el('div');
-    const name = el('b', null, bf.f);
-    const chip = el('span', 'chip ' + (have ? 'ok' : bf.req ? 'need' : 'opt'), have ? 'Added' : bf.req ? 'Needed' : 'Optional');
-    name.append(chip);
-    info.append(name, el('div', 'm', bf.d + (have ? ', ' + sizeText(have.size) : '')));
-    row.append(info, fileButton(have, bf.f));
-    box.append(row);
+  const box = $('#files'), sum = $('#setSum'); box.textContent = ''; sum.textContent = '';
+  const mine = files.filter((f) => f.console === current.id), slots = current.bios || [];
+  const missing = slots.filter((b) => b.req && !slotFiles(mine, b).length), have = slots.filter((b) => slotFiles(mine, b).length).length;
+  if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
+  else if (missing.length) sum.append(el('span', 'chip need', 'Missing'), el('span', null, `Still needed: ${missing.map((m) => m.f).join(', ')}`));
+  else sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${have} of ${slots.length} system files added`));
+  for (const type of TYPES) {
+    const group = slots.filter((b) => b.type === type); if (!group.length) continue;
+    const g = el('div', 'slotgroup'); g.append(el('h4', null, type));
+    const list = el('div', 'files');
+    for (const bf of group) {
+      const got = slotFiles(mine, bf), row = el('div', 'file'), info = el('div');
+      const name = el('b', null, bf.f);
+      info.append(name, el('span', 'chip ' + (got.length ? 'ok' : bf.req ? 'need' : 'opt'), got.length ? 'Added' : bf.req ? 'Needed' : 'Optional'));
+      const detail = got.length ? (bf.folder ? `${got.length} files, ${sizeText(got.reduce((n, f) => n + (f.size || 0), 0))}` : `${got[0].name !== bf.f ? got[0].name + ', ' : ''}${sizeText(got[0].size || 0)}`) : bf.d;
+      info.append(el('div', 'm', detail));
+      const acts = el('div', 'acts');
+      if (got.length) acts.append(btn('small', 'Remove', async () => { for (const f of got) await DB.del('files', f.key); files = files.filter((x) => !got.includes(x)); renderFiles(); toast('Removed ' + bf.f); }));
+      else acts.append(btn('small', bf.folder ? 'Add folder' : 'Add', () => pickSystem(bf)));
+      row.append(info, acts); list.append(row);
+    }
+    g.append(list); box.append(g);
   }
-  for (const f of mine.filter((x) => !expected.some((bf) => bf.f === x.name))) {
-    const row = el('div', 'file'), info = el('div');
-    const nm = el('b', null, f.name); nm.append(el('span', 'chip ok', 'Added'));
-    info.append(nm, el('div', 'm', 'Extra system file, ' + sizeText(f.size)));
-    row.append(info, fileButton(f, f.name));
-    box.append(row);
+  const extra = mine.filter((f) => !slots.some((bf) => slotFiles(mine, bf).includes(f)));
+  if (extra.length) {
+    const g = el('div', 'slotgroup'); g.append(el('h4', null, 'Other files'));
+    const list = el('div', 'files');
+    for (const f of extra) {
+      const row = el('div', 'file'), info = el('div');
+      info.append(el('b', null, f.name), el('div', 'm', sizeText(f.size || 0) + ', added ' + ago(f.added)));
+      const acts = el('div', 'acts');
+      acts.append(btn('small', 'Remove', async () => { await DB.del('files', f.key); files = files.filter((x) => x !== f); renderFiles(); toast('Removed ' + f.name); }));
+      row.append(info, acts); list.append(row);
+    }
+    g.append(list); box.append(g);
   }
-  const add = el('button', 'small', 'Add another system file'); add.type = 'button';
-  add.addEventListener('click', () => pickSystemFile(null));
-  box.append(add);
-  if (!expected.length) box.prepend(el('div', 'empty', `${current.name} games don’t need a BIOS. You can still add firmware or key files if a game asks for one.`));
-}
-function fileButton(have, name) {
-  const b = el('button', 'small', have ? 'Remove' : 'Add'); b.type = 'button';
-  b.addEventListener('click', async () => {
-    if (have) { await DB.del('files', have.key); files = files.filter((x) => x.key !== have.key); renderFiles(); toast('Removed ' + name); }
-    else pickSystemFile(name);
-  });
-  return b;
+  const more = el('div', 'rowbtns');
+  more.append(btn('small', 'Add another system file', () => pickSystem(null)), btn('small', 'Add a system folder', () => pickSystem({ f: '', folder: true, loose: true })));
+  box.append(more);
 }
 let sysTarget = null;
-function pickSystemFile(name) { sysTarget = name; const i = $('#sysfile'); i.value = ''; i.click(); }
-$('#sysfile').addEventListener('change', async () => {
-  const f = $('#sysfile').files[0]; if (!f) return;
-  const name = sysTarget || f.name;
-  const rec = { key: current.id + '/' + name, console: current.id, name, blob: f, size: f.size, added: Date.now() };
-  await DB.put('files', rec);
-  files = files.filter((x) => x.key !== rec.key).concat(rec);
-  renderFiles(); toast(`Added ${name}`);
-});
+function pickSystem(bf) { sysTarget = bf; const i = bf && bf.folder ? $('#sysfolder') : $('#sysfile'); i.value = ''; i.click(); }
+// one record per file; a named slot renames the file to what the emulator expects
+async function addSystemFiles(pairs, c = current) {
+  for (const [f, bf] of pairs) {
+    const rel = f.webkitRelativePath || '';
+    let name = f.name, key;
+    if (bf && bf.folder) { name = rel ? rel.split('/').slice(1).join('/') || f.name : f.name; key = `${c.id}/${bf.f || 'folder'}/${name}`; if (bf.loose) name = rel || f.name; }
+    else if (bf && !bf.any) { name = bf.f; key = `${c.id}/${bf.f}`; }
+    else if (bf && bf.any) key = `${c.id}/${bf.f}/${f.name}`;
+    else key = `${c.id}/${f.name}`;
+    const rec = { key, console: c.id, name, slot: bf && !bf.loose ? bf.f : undefined, blob: f, size: f.size, added: Date.now() };
+    await DB.put('files', rec);
+    files = files.filter((x) => x.key !== rec.key).concat(rec);
+  }
+  renderFiles();
+  toast(pairs.length === 1 ? `Added ${pairs[0][1] && !pairs[0][1].any && !pairs[0][1].folder ? pairs[0][1].f : pairs[0][0].name}` : `Added ${pairs.length} system files`);
+}
+$('#sysfile').addEventListener('change', () => { const f = $('#sysfile').files[0]; if (f) addSystemFiles([[f, sysTarget]]); });
+$('#sysfolder').addEventListener('change', () => { const l = Array.from($('#sysfolder').files || []); if (l.length) addSystemFiles(l.map((f) => [f, sysTarget])); });
 
-// ---------- adding games ----------
-$('#addBtn').addEventListener('click', () => {
-  const i = $('#file'); i.value = '';
-  // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
-  i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';
-  i.click();
-});
+// ---------- adding games: files, folders, drag and drop ----------
+const SHEET = /\.(cue|gdi|m3u|ccd)$/i, TRACK = /\.(bin|img|iso|raw|wav|ogg|sub|mds|mdf|ape|flac)$/i;
 const cleanTitle = (n) => n.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s*[\[(][^\])]*[\])]/g, '').replace(/\s+/g, ' ').trim() || n;
-$('#file').addEventListener('change', async () => {
-  const list = Array.from($('#file').files || []);
-  if (!list.length) return;
-  const c = current;
+const extOf = (n) => (n.split('.').pop() || '').toLowerCase();
+async function addGames(list, fromFolder, c = current) {
+  const dirOf = (f) => (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
+  const used = new Set(), groups = [];
+  // disc games: a cue/gdi/m3u sheet travels with the track files next to it, packed into one archive
+  for (const s of list.filter((f) => SHEET.test(f.name))) {
+    if (used.has(s)) continue;
+    const mates = list.filter((f) => !used.has(f) && dirOf(f) === dirOf(s) && (SHEET.test(f.name) || TRACK.test(f.name)));
+    mates.forEach((f) => used.add(f));
+    groups.push({ files: mates, name: s.name.replace(/\.[^.]+$/, '') + '.zip', title: cleanTitle(s.name) });
+  }
+  for (const f of list) {
+    if (used.has(f)) continue;
+    const ext = extOf(f.name);
+    if (fromFolder && !c.ext.includes(ext) && ext !== 'zip' && ext !== '7z') continue; // skip readme, artwork and so on
+    groups.push({ file: f, name: f.name, title: cleanTitle(f.name) });
+  }
   const added = [];
   try {
-    // disc games picked as several files (.cue + .bin) travel together in one archive
-    const cue = list.find((f) => /\.(cue|m3u|gdi)$/i.test(f.name));
-    const groups = cue && list.length > 1 ? [{ name: cue.name.replace(/\.[^.]+$/, '') + '.zip', files: list, title: cleanTitle(cue.name) }] : list.map((f) => ({ file: f, name: f.name, title: cleanTitle(f.name) }));
     for (const gr of groups) {
       let blob;
       if (gr.files) {
@@ -199,42 +319,286 @@ $('#file').addEventListener('change', async () => {
   } catch (e) {
     toast('Couldn’t add that file. ' + (e && e.message ? e.message : ''));
   }
-  renderGames(); renderGrid();
+  refreshAll();
   if (added.length === 1) toast(`Added ${added[0].title}`);
-  else if (added.length) toast(`Added ${added.length} games`);
+  else if (added.length) toast(`Added ${added.length} games to ${c.name}`);
+  else if (fromFolder) toast(`No ${c.name} games in that folder. It takes ${c.ext.map((x) => '.' + x).join(', ')} files.`);
+}
+$('#addBtn').addEventListener('click', () => {
+  const i = $('#file'); i.value = '';
+  // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
+  i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';
+  i.click();
+});
+$('#addFolderBtn').addEventListener('click', () => { const i = $('#folder'); i.value = ''; i.click(); });
+$('#file').addEventListener('change', () => { const l = Array.from($('#file').files || []); if (l.length) addGames(l, false); });
+$('#folder').addEventListener('change', () => { const l = Array.from($('#folder').files || []); if (l.length) addGames(l, true); });
+// dropped files: a file named like a system slot is a system file, game file types are games,
+// key/firmware-looking files go to setup, anything else is treated as a game
+async function handleDrop(list) {
+  if (!list.length || !current) return;
+  const gamesL = [], sys = [];
+  for (const f of list) {
+    const ext = extOf(f.name), slot = (current.bios || []).find((b) => !b.folder && !b.any && b.f.toLowerCase() === f.name.toLowerCase());
+    if (slot) sys.push([f, slot]);
+    else if (current.ext.includes(ext) || ext === 'zip' || ext === '7z' || SHEET.test(f.name)) gamesL.push(f);
+    else if (/^(keys|pup|rap|rom|dat|txt|nca|edat|bin)$/.test(ext)) sys.push([f, null]);
+    else gamesL.push(f);
+  }
+  if (sys.length) await addSystemFiles(sys);
+  if (gamesL.length) await addGames(gamesL, false);
+}
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; const d = $('#drop'); d.textContent = `Drop to add to ${current ? current.name : 'this console'}`; d.hidden = false; });
+addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#drop').hidden = true; });
+addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; handleDrop(Array.from(e.dataTransfer.files || [])); });
+
+// ---------- controller preview ----------
+function renderPreview() {
+  const o = Object.assign({}, S.loadCtlOpts(current.id), { cid: current.id, orient: 'portrait' });
+  if (!preview) preview = new Controller($('#preview'), current.pad, o, () => {});
+  else { preview.pad = current.pad; preview.cid = current.id; preview.reload(o); }
+}
+
+// ---------- global search ----------
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+let fSource = 'all';
+function entries() {
+  const out = [];
+  for (const g of games) out.push({ id: g.id, title: g.title, console: g.console, src: 'mine', size: g.size, author: g.author || '', free: !!g.freeId, g });
+  for (const f of freeList()) out.push({ id: inLibrary(f) && !f.builtin ? libId(f) : freePlayId(f), title: f.title, console: f.console, src: 'free', size: f.size, author: f.author, added: inLibrary(f) && !f.builtin, f });
+  return out;
+}
+function renderSearch() {
+  const q = norm($('#q').value.trim()), cf = $('#fConsole').value, box = $('#sres');
+  const words = q.split(/\s+/).filter(Boolean);
+  let list = entries().filter((e) => {
+    if (fSource === 'free' && e.src !== 'free') return false;
+    if (fSource === 'mine' && e.src !== 'mine') return false;
+    if (fSource === 'all' && e.src === 'free' && e.added) return false; // its saved copy is listed instead
+    if (cf && e.console !== cf) return false;
+    const c = consoleById(e.console);
+    const hay = norm([e.title, e.author, c && c.name, c && c.short, c && c.full].join(' '));
+    return words.every((w) => hay.includes(w));
+  });
+  list.sort((a, b) => (q ? (norm(b.title).startsWith(q) - norm(a.title).startsWith(q)) : 0) || ((stats.get(b.id) || {}).played || 0) - ((stats.get(a.id) || {}).played || 0) || a.title.localeCompare(b.title));
+  box.textContent = '';
+  box.append(el('div', 'scount', list.length ? `${list.length} game${list.length === 1 ? '' : 's'}` : ''));
+  if (!list.length) {
+    box.append(el('div', 'empty', q ? `No games match “${$('#q').value.trim()}”. Try part of the name, or change the filters.` : 'No games here yet. Open a console and add game files, or play one of the free games.'));
+    return;
+  }
+  for (const e of list.slice(0, 200)) {
+    const c = consoleById(e.console); if (!c) continue;
+    const av = availability(c), s = stats.get(e.id) || {};
+    const row = el('div', 'game glass'), th = el('div', 'th'), info = el('div');
+    th.append(badge(c));
+    const t = el('div', 't', e.title);
+    t.append(el('span', 'tag' + (e.src === 'free' || e.free ? ' free' : ''), e.src === 'free' ? (e.f.builtin ? 'Built in' : 'Free') : e.free ? 'Free, saved' : 'My file'));
+    const meta = [c.name, sizeText(e.size || 0)]; const pt = progressText(e.id); if (pt) meta.push(pt);
+    info.append(t, el('div', 'm', meta.join(', ')));
+    info.style.cursor = 'pointer';
+    info.addEventListener('click', () => { closeSearch(); select(c.id, true); });
+    const acts = el('div', 'acts');
+    const p = btn('play', s.auto ? 'Resume' : 'Play', () => play(e.id, !!s.auto));
+    p.disabled = !av.ok; if (!av.ok) p.title = av.long;
+    acts.append(p);
+    if (e.src === 'free' && !e.f.builtin && !e.added) { const a = btn('ghost', 'Add', () => addFree(e.f, a).then(renderSearch)); acts.append(a); }
+    row.append(th, info, acts); box.append(row);
+  }
+}
+function fillConsoleFilter() {
+  const sel = $('#fConsole'), keep = sel.value; sel.textContent = '';
+  const o = el('option', null, 'All consoles'); o.value = ''; sel.append(o);
+  const used = new Set(entries().map((e) => e.console));
+  for (const c of S.ALL_CONSOLES) if (used.has(c.id) || S.shelfConsoles().includes(c)) { const op = el('option', null, c.name); op.value = c.id; sel.append(op); }
+  sel.value = keep;
+}
+let lastFocus = null;
+function openSearch(consoleId) {
+  lastFocus = document.activeElement;
+  fillConsoleFilter();
+  if (consoleId !== undefined) $('#fConsole').value = consoleId || '';
+  $('#search').hidden = false; renderSearch(); paintSource();
+  setTimeout(() => $('#q').focus(), 0);
+}
+function closeSearch() { $('#search').hidden = true; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+function paintSource() { for (const b of $('#fSource').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === fSource)); }
+$('#searchOpen').addEventListener('click', () => openSearch(''));
+$('#dSearch').addEventListener('click', () => openSearch(current ? current.id : ''));
+$('#sClose').addEventListener('click', closeSearch);
+$('#search').addEventListener('click', (e) => { if (e.target === $('#search')) closeSearch(); });
+$('#q').addEventListener('input', renderSearch);
+$('#fConsole').addEventListener('change', renderSearch);
+$('#fSource').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; fSource = b.dataset.v; paintSource(); renderSearch(); });
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const p = $('#sres .play:not(:disabled)'); if (p) p.click(); } });
+addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); openSearch(current && $('#detail').classList.contains('open') ? current.id : ''); }
+  if (e.key === 'Escape') { if (!$('#search').hidden) closeSearch(); else closeSheets(); }
 });
 
-// ---------- settings + preview ----------
-function renderPreview() {
-  const box = $('#preview');
-  const s = settings();
-  if (!preview) preview = new Controller(box, current.pad, s, () => {});
-  else { preview.pad = current.pad; preview.setOptions(s); }
+// ---------- sheets ----------
+function openSheet(id) {
+  closeSheets();
+  if (id === 'conSheet') renderConsoleManager();
+  if (id === 'styleSheet') { renderThemes(); renderPlugins(); }
+  if (id === 'setSheet') renderControls();
+  $('#' + id).classList.add('open'); $('#scrim').classList.add('on');
 }
-function bindSeg(sel, key) {
-  const box = $(sel);
-  const paint = () => { const s = settings(); for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === String(s[key]))); };
-  box.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const s = settings(); s[key] = b.dataset.v; saveSettings(s); paint(); renderPreview(); });
-  paint();
-}
-bindSeg('#sSize', 'size'); bindSeg('#sSpacing', 'spacing'); bindSeg('#sHaptics', 'haptics');
-for (const [id, key] of [['#sOpacity', 'opacity'], ['#sVolume', 'volume']]) {
-  const r = $(id); r.value = settings()[key];
-  r.addEventListener('input', () => { const s = settings(); s[key] = +r.value; saveSettings(s); });
-}
-const openSheet = () => { $('#setSheet').classList.add('open'); $('#scrim').classList.add('on'); };
-const closeSheet = () => { $('#setSheet').classList.remove('open'); $('#scrim').classList.remove('on'); };
-$('#setBtn').addEventListener('click', openSheet);
-$('#setClose').addEventListener('click', closeSheet);
-$('#scrim').addEventListener('click', closeSheet);
+function closeSheets() { for (const s of document.querySelectorAll('.sheet.open')) s.classList.remove('open'); $('#scrim').classList.remove('on'); }
+for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', closeSheets);
+$('#scrim').addEventListener('click', closeSheets);
+$('#styleBtn').addEventListener('click', () => openSheet('styleSheet'));
+$('#setBtn').addEventListener('click', () => openSheet('setSheet'));
 $('#backBtn').addEventListener('click', () => $('#detail').classList.remove('open'));
-addEventListener('hashchange', () => { const id = location.hash.slice(1); if (consoleById(id) && (!current || current.id !== id)) select(id, true); });
 
+// ---------- console manager ----------
+function setOnShelf(c, on) {
+  const st = shelfState();
+  if (c.extra) st.added = on ? [...new Set([...st.added, c.id])] : st.added.filter((x) => x !== c.id);
+  else st.hidden = on ? st.hidden.filter((x) => x !== c.id) : [...new Set([...st.hidden, c.id])];
+  store.set('shelf', st);
+}
+function renderConsoleManager() {
+  const on = $('#conOn'), more = $('#conMore'); on.textContent = ''; more.textContent = '';
+  const shelf = S.shelfConsoles();
+  for (const c of S.ALL_CONSOLES) {
+    const row = el('div', 'crow'), info = el('div');
+    const n = gamesFor(c.id).length;
+    info.append(el('div', 'n', c.name), el('div', 'm', `${c.full}. ${statusOf(c)[1]}${n ? `, ${n} game${n === 1 ? '' : 's'}` : ''}`));
+    const sw = btn('switch', null, () => {
+      const now = sw.getAttribute('aria-checked') !== 'true';
+      setOnShelf(c, now); sw.setAttribute('aria-checked', String(now));
+      renderGrid(); toast(now ? `${c.name} is on your shelf` : `${c.name} is off your shelf`);
+    });
+    sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(shelf.includes(c))); sw.setAttribute('aria-label', `${c.name} on shelf`);
+    row.append(badge(c), info, sw);
+    (c.extra ? more : on).append(row);
+  }
+}
+$('#hideConsole').addEventListener('click', () => {
+  const c = current; setOnShelf(c, false);
+  toast(`${c.name} is off your shelf. Bring it back from Add console.`);
+  $('#detail').classList.remove('open');
+  const next = S.shelfConsoles()[0]; if (next) select(next.id, false); else renderGrid();
+});
+
+// ---------- style: themes, wallpaper, plugins ----------
+function renderThemes() {
+  const box = $('#themes'), l = look.get(); box.textContent = '';
+  for (const [id, t] of Object.entries(look.THEMES)) {
+    const b = btn('swatch', t.name, () => { look.set(Object.assign(look.get(), { theme: id })); renderThemes(); });
+    b.style.background = t.bg; b.setAttribute('aria-pressed', String(l.theme === id && !l.wallpaper));
+    box.append(b);
+  }
+  $('#wallRm').disabled = !l.wallpaper;
+  for (const [id, k] of [['#lBlur', 'blur'], ['#lDim', 'dim'], ['#lCards', 'cards']]) $(id).value = l[k];
+}
+for (const [id, k] of [['#lBlur', 'blur'], ['#lDim', 'dim'], ['#lCards', 'cards']]) {
+  $(id).addEventListener('input', () => { const l = look.get(); l[k] = +$(id).value; look.set(l); });
+}
+$('#wallBtn').addEventListener('click', () => { const i = $('#wallFile'); i.value = ''; i.click(); });
+$('#wallFile').addEventListener('change', async () => {
+  const f = $('#wallFile').files[0]; if (!f) return;
+  if (f.size > 25 * 1048576) { toast('Pick a picture under 25 MB'); return; }
+  await look.setWallpaper(f); renderThemes(); toast('Background picture set');
+});
+$('#wallRm').addEventListener('click', async () => { await look.setWallpaper(null); renderThemes(); toast('Background picture removed'); });
+function renderPlugins() {
+  const box = $('#plugins'); box.textContent = '';
+  for (const p of plugins.list()) {
+    const row = el('div', 'prow'), info = el('div');
+    info.append(el('div', 'n', p.name), el('div', 'm', p.about + (p.builtin ? '' : p.kind === 'json' ? ' (JSON)' : ' (script)')));
+    if (p.error) info.append(el('div', 'err', p.error));
+    if (p.id === 'banner') {
+      const inp = el('input'); inp.type = 'text'; inp.maxLength = 120; inp.value = (p.config && p.config.text) || ''; inp.setAttribute('aria-label', 'Banner text');
+      inp.addEventListener('change', () => plugins.configure('banner', { text: inp.value }));
+      info.append(inp);
+    }
+    const right = el('div', 'row2');
+    if (!p.builtin) right.append(btn('small', 'Remove', () => plugins.remove(p.id)));
+    const sw = btn('switch', null, () => { const on = sw.getAttribute('aria-checked') !== 'true'; plugins.setEnabled(p.id, on); renderPlugins(); });
+    sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(p.on)); sw.setAttribute('aria-label', p.name);
+    right.append(sw);
+    row.append(info, right); box.append(row);
+  }
+}
+plugins.onChange(() => { if ($('#styleSheet').classList.contains('open')) renderPlugins(); });
+$('#plugLoad').addEventListener('click', () => { const i = $('#plugFile'); i.value = ''; i.click(); });
+$('#plugFile').addEventListener('change', async () => {
+  const f = $('#plugFile').files[0]; if (!f) return;
+  try { await plugins.load(f); toast('Plugin loaded and switched on'); } catch (e) { toast('Couldn’t load that plugin. ' + (e && e.message ? e.message : '')); }
+  renderPlugins();
+});
+
+// ---------- controls: touch defaults + physical controller ----------
+const globalCtl = () => Object.assign({}, S.CTL_DEFAULTS, settings().ctl || {});
+function saveGlobalCtl(patch) {
+  const s = settings(); s.ctl = Object.assign(globalCtl(), patch); delete s.ctl.cid; delete s.ctl.orient;
+  saveSettings(s); if (current) renderPreview();
+}
+function renderControls() {
+  const g = globalCtl(), seg = $('#cPreset'); seg.textContent = '';
+  for (const [k, p] of Object.entries(S.CTL_PRESETS)) {
+    const b = btn(null, p.label, () => { saveGlobalCtl({ preset: k, scale: p.scale, stick: p.stick, gap: p.gap, grid: !!p.grid }); renderControls(); });
+    b.setAttribute('aria-pressed', String(g.preset === k)); seg.append(b);
+  }
+  $('#cScale').value = g.scale; $('#cStick').value = g.stick; $('#cGap').value = g.gap; $('#cOp').value = g.opacity;
+  for (const b of $('#cHaptics').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === g.haptics));
+  $('#sVolume').value = settings().volume;
+  $('#padHide').checked = settings().padAutoHide !== false;
+  renderPadStatus(); renderPadMap();
+}
+for (const [id, k] of [['#cScale', 'scale'], ['#cStick', 'stick'], ['#cGap', 'gap'], ['#cOp', 'opacity']]) {
+  $(id).addEventListener('input', () => { saveGlobalCtl({ [k]: +$(id).value, preset: k === 'opacity' ? globalCtl().preset : 'custom' }); if (k !== 'opacity') for (const b of $('#cPreset').querySelectorAll('button')) b.setAttribute('aria-pressed', 'false'); });
+}
+$('#cHaptics').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; saveGlobalCtl({ haptics: b.dataset.v }); renderControls(); });
+$('#sVolume').addEventListener('input', () => { const s = settings(); s.volume = +$('#sVolume').value; saveSettings(s); });
+$('#padHide').addEventListener('change', () => { const s = settings(); s.padAutoHide = $('#padHide').checked; saveSettings(s); });
+function renderPadStatus() {
+  const ps = gamepad.pads(), st = $('#padStatus');
+  st.classList.toggle('on', !!ps.length);
+  st.textContent = ps.length ? `Connected: ${ps.map((p) => p.id.replace(/\s*\(.*$/, '')).join(', ')}` : 'No controller found. Connect one by USB or Bluetooth, then press any button on it.';
+}
+const MAP_ROWS = [[8, 'A'], [0, 'B'], [9, 'X'], [1, 'Y'], [10, 'L'], [11, 'R'], [12, 'L2 / ZL'], [13, 'R2 / ZR'], [14, 'L3 (left stick click)'], [15, 'R3 (right stick click)'],
+  [2, 'Select'], [3, 'Start'], [4, 'Up'], [5, 'Down'], [6, 'Left'], [7, 'Right']];
+function renderPadMap() {
+  const box = $('#padMap'), m = gamepad.getMap(); box.textContent = '';
+  for (const [id, name] of MAP_ROWS) {
+    const row = el('div', 'maprow'), info = el('div');
+    info.append(el('div', 'n', name), el('div', 'm', 'Your controller: ' + (gamepad.NAMES[m[id]] || 'button ' + m[id])));
+    const b = btn('small', 'Change', async () => {
+      if (!gamepad.pads().length) { toast('Connect a controller and press any button on it first'); return; }
+      b.textContent = 'Press a button'; b.disabled = true;
+      const got = await gamepad.capture(6000);
+      if (got == null) toast('No button pressed. Try again.'); else { gamepad.setButton(id, got); toast(`${name} is now ${gamepad.NAMES[got] || 'button ' + got}`); }
+      renderPadMap();
+    });
+    b.setAttribute('aria-label', 'Change ' + name);
+    row.append(info, b); box.append(row);
+  }
+}
+$('#padReset').addEventListener('click', () => { gamepad.resetMap(); renderPadMap(); toast('Controller buttons reset'); });
+addEventListener('gamepadconnected', (e) => { toast('Controller connected: ' + e.gamepad.id.replace(/\s*\(.*$/, '')); if ($('#setSheet').classList.contains('open')) renderPadStatus(); });
+addEventListener('gamepaddisconnected', () => { if ($('#setSheet').classList.contains('open')) renderPadStatus(); });
+
+// ---------- start ----------
+function refreshAll() {
+  renderFreeStrip(); renderContinue();
+  if (current) { renderFree(); renderGames(); renderGrid(); }
+  if (!$('#search').hidden) renderSearch();
+}
+addEventListener('hashchange', () => { const id = location.hash.slice(1); if (consoleById(id) && (!current || current.id !== id)) select(id, true); });
+addEventListener('pageshow', (e) => { if (e.persisted) load().then(refreshAll); }); // coming back from a game
 (async () => {
+  plugins.emit('page', { page: 'home' }); plugins.startAll();
   await load();
-  renderFreeStrip();
+  renderFreeStrip(); renderContinue();
   const want = location.hash.slice(1);
-  const c = consoleById(want) || consoleById(SALINK.store.get('console', 'segaMD')) || CONSOLES[0];
-  select(c.id, !!consoleById(want) && matchMedia('(max-width:900px)').matches && !!want);
+  const c = consoleById(want) || consoleById(store.get('console', 'segaMD')) || S.shelfConsoles()[0] || S.CONSOLES[0];
+  select(c.id, !!consoleById(want) && matchMedia('(max-width:900px)').matches);
 })();
 }

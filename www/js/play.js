@@ -1,16 +1,20 @@
-// SA LINK STATION — player: runs a game with EmulatorJS cores (app builds) or the built-in Genesis engine
+// SA LINK STATION — player: runs a game with EmulatorJS cores (app builds) or the built-in Genesis engine.
+// Also: touch controller + layout editor (#edit-<console> opens the editor without a game), autosave on exit,
+// play-time tracking for Continue playing, physical controller mapping and plugin events.
 {
 'use strict';
-const { consoleById, DB, settings, saveSettings, zipStore, unzipAll, Controller, store, ago } = window.SALINK;
+const S = window.SALINK;
+const { consoleById, DB, settings, saveSettings, zipStore, unzipAll, Controller, store, ago, stats, gamepad, plugins } = S;
 const BUILD = window.SALINK_BUILD || { ejs: false, platform: 'web' };
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 let toastT = 0;
-const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2000); };
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); };
+S.toast = toast;
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('missing ' + src)); document.body.append(s); });
 
-let game = null, con = null, engine = null, ctl = null, paused = false, ff = false;
+let game = null, con = null, engine = null, ctl = null, paused = false, ff = false, editOnly = false, autoHidden = false;
 
 function message(title, text, buttons) {
   const m = $('#msg');
@@ -26,14 +30,26 @@ function message(title, text, buttons) {
 function badge(t) { const b = $('#badge'); b.textContent = t || ''; b.hidden = !t; }
 
 // ---------- screen sizing ----------
+// Stacked: the screen gets as much room as it can while the controller keeps at least ~240px.
+// Overlay (sideways phones/tablets): the screen fills the page and the controls float over its edges.
 function fit() {
-  const stage = $('#stage'), ar = con ? con.aspect : 4 / 3;
-  const portraitPhone = matchMedia('(max-width:600px) and (orientation:portrait)').matches;
-  if (portraitPhone) stage.style.height = Math.round(Math.min(stage.clientWidth / ar, innerHeight * 0.52)) + 'px'; else stage.style.height = '';
-  const st = stage.getBoundingClientRect();
-  let w = st.width, h = w / ar;
-  if (h > st.height) { h = st.height; w = h * ar; }
+  const root = $('#root'), stage = $('#stage'), ar = con ? con.aspect : 4 / 3;
+  const padOn = !$('#padwrap').hidden, ov = matchMedia(S.OVERLAY_MQ).matches;
+  root.classList.toggle('overlay', ov); root.classList.toggle('nopad', !padOn);
+  const cs = getComputedStyle(root);
+  const W = root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const H = root.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  let availH = H;
+  if (!ov) {
+    const bar = $('.pbar').offsetHeight + 8;
+    const minPad = padOn ? Math.min(340, Math.max(230, H * 0.38)) + 8 : 0;
+    availH = Math.max(120, H - bar - minPad);
+  }
+  let w = W, h = w / ar;
+  if (h > availH) { h = availH; w = h * ar; }
+  stage.style.height = ov ? '' : Math.floor(h) + 'px';
   const s = $('#screen'); s.style.width = Math.floor(w) + 'px'; s.style.height = Math.floor(h) + 'px';
+  placeEditor();
 }
 const ro = new ResizeObserver(fit); ro.observe($('#root'));
 
@@ -52,7 +68,8 @@ function ejsEngine() {
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
         EJS_Buttons: { playPause: false, restart: false, mute: false, settings: false, fullscreen: false, saveState: false, loadState: false, screenRecord: false,
           gamepad: false, cheat: false, volume: false, saveSavFiles: false, loadSavFiles: false, quickSave: false, quickLoad: false, screenshot: false, cacheManager: false, exitEmulation: false },
-        EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); },
+        EJS_defaultControls: gamepad.ejsControls(), // the mapping from Controls > Game controller
+        EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); onReady(); },
       });
       if (biosBlob) window.EJS_biosUrl = URL.createObjectURL(biosBlob);
       await loadScript('ejs/loader.js');
@@ -132,14 +149,9 @@ function nativeEngine() {
     if (w === 320) img32.set(fb.subarray(0, 320 * h)); else for (let y = 0; y < h; y++) img32.set(fb.subarray(y * 320, y * 320 + w), y * w);
     ctx.putImageData(img, 0, 0);
   }
-  function pollPads() {
-    let gp = null;
-    try { gp = navigator.getGamepads ? Array.from(navigator.getGamepads()).find(Boolean) : null; } catch (e) { gp = null; }
-    padBits = 0; if (!gp) return;
-    const bt = (n) => !!(gp.buttons[n] && gp.buttons[n].pressed), ax = gp.axes || [];
-    const set = (id) => { padBits |= 1 << MAP[id]; };
-    if (bt(12) || ax[1] < -0.5) set(4); if (bt(13) || ax[1] > 0.5) set(5); if (bt(14) || ax[0] < -0.5) set(6); if (bt(15) || ax[0] > 0.5) set(7);
-    if (bt(2)) set(1); if (bt(0)) set(0); if (bt(1)) set(8); if (bt(4)) set(10); if (bt(3)) set(9); if (bt(5)) set(11); if (bt(9)) set(3); if (bt(8)) set(2);
+  function pollPads() { // physical controller, through the mapping in Controls > Game controller
+    padBits = 0;
+    for (const id of gamepad.readRetroPad()) if (MAP[id] !== undefined) padBits |= 1 << MAP[id];
   }
   function loop(t) {
     if (!running) return;
@@ -177,20 +189,62 @@ function nativeEngine() {
       if (sram && sram.length === sys.sram.length) sys.sram.set(sram);
       sys.power();
       canvas.hidden = false; ctx = canvas.getContext('2d', { alpha: false });
-      message('Ready', `${game.title} is loaded.`, [{ label: 'Tap to start', on: () => { message(null); audioStart(); running = true; requestAnimationFrame(loop); } }]);
       this.ready = true;
+      await onReady();
+      blit();
+      message('Ready', `${game.title} is loaded.`, [{ label: 'Tap to start', on: () => { message(null); audioStart(); running = true; requestAnimationFrame(loop); clockOn(); } }]);
     },
     input(i, v) { const bit = MAP[i]; if (bit === undefined) return; if (v > 0) touchBits |= 1 << bit; else touchBits &= ~(1 << bit); audioStart(); },
     pause(p) { if (A.ctx) (p ? A.ctx.suspend() : A.ctx.resume()).catch(() => {}); last = 0; },
     fast() {},
     reset() { sys.softReset(); },
     save() { return sys.saveState(false); },
-    load(st) { sys.loadState(st); blit(); },
+    load(st) { sys.loadState(st); if (ctx) blit(); },
     async thumb() { try { const c = document.createElement('canvas'); c.width = 160; c.height = 120; c.getContext('2d').drawImage(canvas, 0, 0, 160, 120); return c.toDataURL('image/jpeg', 0.72); } catch (e) { return ''; } },
     flush: flushSram,
     setVolume(v) { if (A.gain) A.gain.gain.value = v; },
   };
 }
+
+// ---------- resume, autosave, play time ----------
+let resumeWanted = false;
+async function onReady() {
+  plugins.emit('start', { title: game.title, console: con.id });
+  clockOn();
+  if (!resumeWanted) return;
+  resumeWanted = false;
+  const rec = await DB.get('saves', game.id + ':auto');
+  if (rec && rec.state) {
+    await new Promise((r) => setTimeout(r, engine.kind === 'ejs' ? 400 : 0)); // let the core settle first
+    try { engine.load(rec.state); toast('Picked up where you left off'); } catch (e) { console.warn(e); }
+  }
+}
+let saving = null;
+async function autosave() {
+  if (!engine || !engine.ready || !game) return;
+  if (saving) return saving;
+  saving = (async () => {
+    try {
+      const state = await engine.save(); if (!state) return;
+      const thumb = await engine.thumb();
+      await DB.put('saves', { state, time: Date.now() }, game.id + ':auto');
+      if (thumb) await DB.put('saves', thumb, game.id + ':thumb');
+      stats.update(game.id, { auto: Date.now() });
+    } catch (e) { console.warn('autosave', e); }
+  })();
+  try { await saving; } finally { saving = null; }
+}
+let runStart = 0, runAcc = 0;
+function clockOn() { if (!runStart && engine && engine.ready && !paused && !document.hidden) runStart = Date.now(); }
+function clockOff() { if (runStart) { runAcc += Date.now() - runStart; runStart = 0; } }
+function recordStats() {
+  if (!game) return;
+  const running = !!runStart; clockOff();
+  const prev = stats.get(game.id) || {};
+  stats.update(game.id, { title: game.title, console: con.id, played: Date.now(), time: (prev.time || 0) + runAcc });
+  runAcc = 0; if (running) clockOn();
+}
+setInterval(recordStats, 30000);
 
 // ---------- save slots ----------
 async function renderSlots() {
@@ -216,34 +270,152 @@ async function renderSlots() {
     row.append(th, info); box.append(row);
   }
 }
-const openSheet = () => { renderSlots(); $('#slotSheet').classList.add('open'); $('#scrim').classList.add('on'); };
+const openSheet = () => { if (!game) return; renderSlots(); $('#slotSheet').classList.add('open'); $('#scrim').classList.add('on'); };
 const closeSheet = () => { $('#slotSheet').classList.remove('open'); $('#scrim').classList.remove('on'); };
+function setPaused(p) {
+  if (!engine || paused === p) return;
+  paused = p; engine.pause(paused);
+  if (p) clockOff(); else clockOn();
+  $('#pauseBtn').classList.toggle('on', paused); badge(paused ? 'Paused' : ff ? 'Fast-forward' : '');
+}
 $('#saveBtn').addEventListener('click', openSheet);
 $('#slotClose').addEventListener('click', closeSheet);
 $('#scrim').addEventListener('click', closeSheet);
-$('#pauseBtn').addEventListener('click', () => {
-  if (!engine) return;
-  paused = !paused; engine.pause(paused);
-  $('#pauseBtn').classList.toggle('on', paused); badge(paused ? 'Paused' : ff ? 'Fast-forward' : '');
-});
+$('#pauseBtn').addEventListener('click', () => setPaused(!paused));
 $('#ffBtn').addEventListener('click', () => {
   if (!engine) return;
   ff = !ff; engine.fast(ff); $('#ffBtn').classList.toggle('on', ff); badge(ff ? 'Fast-forward' : paused ? 'Paused' : '');
 });
 $('#resetBtn').addEventListener('click', () => { if (engine && engine.ready) { engine.reset(); toast('Reset'); } });
+
+// ---------- touch controller visibility ----------
+function applyPadVisibility() {
+  const hide = !!settings().hidePad || autoHidden;
+  $('#padwrap').hidden = hide && !editing;
+  $('#padBtn').classList.toggle('on', !$('#padwrap').hidden);
+  fit();
+}
 $('#padBtn').addEventListener('click', () => {
-  const s = settings(); s.hidePad = !s.hidePad; saveSettings(s); $('#padwrap').hidden = !!s.hidePad; fit();
+  const s = settings();
+  if (autoHidden) { autoHidden = false; s.hidePad = false; } else s.hidePad = !s.hidePad;
+  saveSettings(s); applyPadVisibility();
 });
 $('#resetBtn2').addEventListener('click', () => { closeSheet(); $('#resetBtn').click(); });
 $('#padBtn2').addEventListener('click', () => { closeSheet(); $('#padBtn').click(); });
-$('#back').addEventListener('click', () => { try { engine && engine.flush && engine.flush(); } catch (e) { /* ignore */ } });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && engine && !paused) { $('#pauseBtn').click(); }
+// a USB or Bluetooth controller hides the touch buttons (Controls > Game controller can turn this off)
+const padName = (g) => g.id.replace(/\s*\(.*$/, '');
+addEventListener('gamepadconnected', (e) => {
+  if (settings().padAutoHide !== false && !editing) { autoHidden = true; applyPadVisibility(); toast(`${padName(e.gamepad)} connected. Touch controls hidden; tap Pad to bring them back.`); }
+  else toast(`${padName(e.gamepad)} connected`);
+});
+addEventListener('gamepaddisconnected', () => {
+  if (!gamepad.pads().length && autoHidden) { autoHidden = false; applyPadVisibility(); toast('Controller disconnected. Touch controls are back.'); }
 });
 
+// ---------- leaving: save progress first ----------
+$('#back').addEventListener('click', async (e) => {
+  e.preventDefault();
+  const href = $('#back').href;
+  if (engine && engine.ready) {
+    toast('Saving your progress');
+    await Promise.race([autosave(), new Promise((r) => setTimeout(r, 2500))]);
+    try { engine.flush && engine.flush(); } catch (err) { /* ignore */ }
+  }
+  recordStats();
+  location.href = href;
+});
+document.addEventListener('visibilitychange', () => {
+  if (!engine) return;
+  if (document.hidden) { if (!paused) $('#pauseBtn').click(); recordStats(); autosave(); }
+});
+addEventListener('pagehide', () => { recordStats(); try { engine && engine.flush && engine.flush(); } catch (e) { /* ignore */ } });
+
+// ---------- layout editor ----------
+let editing = false, pausedForEdit = false, saved = null;
+const ITEM_NAMES = { dpad: 'D-pad', stick: 'Stick' };
+function placeEditor() {
+  const ed = $('#editor'); if (ed.hidden) return;
+  const root = $('#root'), st = $('#stage');
+  if (root.classList.contains('overlay')) { ed.style.top = '50px'; ed.style.maxHeight = 'calc(100% - 58px)'; }
+  else { ed.style.top = st.offsetTop + 'px'; ed.style.maxHeight = Math.max(160, st.offsetHeight) + 'px'; }
+}
+function paintEditor() {
+  const o = ctl.o;
+  for (const b of $('#ePreset').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === o.preset));
+  $('#eScale').value = o.scale; $('#eStick').value = o.stick; $('#eGap').value = o.gap; $('#eOp').value = o.opacity; $('#eSnap').checked = !!o.snap;
+  $('#eWhere').textContent = `${con.name}, ${ctl.orient === 'landscape' ? 'sideways' : 'upright'} layout`;
+  $('#eSave').textContent = 'Save for ' + con.name;
+}
+function openEditor() {
+  if (!ctl || editing) return;
+  editing = true; closeSheet();
+  if (engine && !paused) { setPaused(true); pausedForEdit = true; }
+  saved = { o: Object.assign({}, ctl.o) };
+  applyPadVisibility();
+  const ed = $('#editor'); ed.hidden = false; ed.classList.remove('min'); $('#eMin').textContent = 'Hide panel';
+  $('#root').classList.add('editing');
+  ctl.setEditing(true); paintEditor(); placeEditor();
+}
+function closeEditor() {
+  editing = false; ctl.setEditing(false); $('#editor').hidden = true; $('#eSelWrap').hidden = true;
+  $('#root').classList.remove('editing');
+  applyPadVisibility();
+  if (pausedForEdit) { setPaused(false); pausedForEdit = false; }
+  if (editOnly) location.href = 'index.html#' + con.id;
+}
+function buildEditor() {
+  const seg = $('#ePreset'); seg.textContent = '';
+  for (const [k, p] of Object.entries(S.CTL_PRESETS)) {
+    const b = el('button', null, p.label); b.type = 'button'; b.dataset.v = k;
+    b.addEventListener('click', () => { ctl.applyPreset(k); paintEditor(); });
+    seg.append(b);
+  }
+  const live = (id, key, regen) => $(id).addEventListener('input', () => {
+    ctl.o[key] = +$(id).value; if (key !== 'opacity') ctl.o.preset = 'custom';
+    if (regen) { ctl.regenerate(); ctl.custom = true; } else ctl.render();
+    paintEditor();
+  });
+  live('#eScale', 'scale', false); live('#eStick', 'stick', false); live('#eGap', 'gap', true); live('#eOp', 'opacity', false);
+  $('#eSnap').addEventListener('change', () => { ctl.o.snap = $('#eSnap').checked; ctl.render(); });
+  ctl.onSelect = (it) => {
+    $('#eSelWrap').hidden = !it; if (!it) return;
+    $('#eSelName').textContent = 'Size of ' + (ITEM_NAMES[it.t] || it.label || 'button');
+    $('#eSel').value = it.s;
+  };
+  $('#eSel').addEventListener('input', () => ctl.resizeSelected(+$('#eSel').value));
+  $('#eReset').addEventListener('click', () => { ctl.resetToDefault(); paintEditor(); $('#eSelWrap').hidden = true; toast('Back to the default layout. Save to keep it.'); });
+  $('#eCancel').addEventListener('click', () => { ctl.reload(Object.assign({}, saved.o)); closeEditor(); });
+  $('#eSave').addEventListener('click', () => { S.saveCtlOpts(con.id, ctl.o, false); ctl.saveLayout(); toast('Saved for ' + con.name); closeEditor(); });
+  $('#eSaveAll').addEventListener('click', () => {
+    S.saveCtlOpts(con.id, ctl.o, true); ctl.saveLayout();
+    toast('Sizes and spacing saved for every console. Button positions stay with ' + con.name + '.'); closeEditor();
+  });
+  $('#eMin').addEventListener('click', () => { const m = $('#editor').classList.toggle('min'); $('#eMin').textContent = m ? 'Show panel' : 'Hide panel'; });
+}
+$('#editBtn').addEventListener('click', openEditor);
+$('#editBtn2').addEventListener('click', openEditor);
+
 // ---------- boot ----------
+addEventListener('hashchange', () => location.reload()); // another game or console was picked
+function makeController() {
+  const o = Object.assign({}, S.loadCtlOpts(con.id), { cid: con.id, onPress: () => plugins.emit('press') });
+  ctl = new Controller($('#pad'), con.pad, o, (i, v) => engine && engine.input(i, v));
+  buildEditor();
+}
 (async () => {
   const id = location.hash.slice(1) || store.get('play', '');
+  // layout editor without a game
+  if (id.startsWith('edit-')) {
+    con = consoleById(id.slice(5)) || S.CONSOLES[0]; editOnly = true;
+    $('#title').firstChild.textContent = con.name; $('#sub').textContent = 'Controller layout';
+    $('#back').href = 'index.html#' + con.id; document.title = 'Customize controls – SA LINK STATION';
+    for (const b of document.querySelectorAll('.ingame,#padBtn,#editBtn')) b.hidden = true;
+    plugins.emit('page', { page: 'play', console: con.id, title: '' }); plugins.startAll();
+    message(con.name, 'Your game shows here. Drag the buttons to where your thumbs rest, then save.', []);
+    fit(); makeController(); openEditor();
+    return;
+  }
+  resumeWanted = store.get('resume', '') === id; store.set('resume', '');
   if (id === 'starlight') {
     const bin = atob((await loadScript('js/native/demo-rom.js'), window.NOVA_DEMO_ROM)), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -260,27 +432,26 @@ document.addEventListener('visibilitychange', () => {
   $('#title').firstChild.textContent = game.title; $('#sub').textContent = con.name;
   $('#back').href = 'index.html#' + con.id;
   document.title = game.title + ' – SA LINK STATION';
-  fit();
-  const s = settings();
-  document.documentElement.style.setProperty('--op', s.opacity);
-  $('#padwrap').hidden = !!s.hidePad;
-  ctl = new Controller($('#pad'), con.pad, s, (i, v) => engine && engine.input(i, v));
-  fit();
-  game.played = Date.now(); if (id !== 'starlight' && !game.free) DB.put('games', game);
+  plugins.emit('page', { page: 'play', console: con.id, title: game.title }); plugins.startAll();
+  autoHidden = settings().padAutoHide !== false && gamepad.pads().length > 0;
+  makeController(); applyPadVisibility();
+  stats.update(game.id, { title: game.title, console: con.id, played: Date.now() });
 
-  const canEjs = BUILD.ejs && !(con.threads && !isolated);
+  const s = settings();
+  const canEjs = BUILD.ejs && !con.soon && !(con.threads && !isolated);
   if (!canEjs && !(con.native && !BUILD.ejs)) {
-    const why = BUILD.ejs ? `${con.name} games need the Windows app for now.` : `${con.name} games play in the SA LINK STATION app for Android and Windows.`;
+    const why = con.soon ? `SA LINK STATION can’t run ${con.name} games yet. Your game and system files are kept and will be ready when support arrives.`
+      : BUILD.ejs ? `${con.name} games need the Windows app for now.` : `${con.name} games play in the SA LINK STATION app for Android and Windows.`;
     const btns = [{ label: 'Back to games', href: 'index.html#' + con.id }];
-    if (BUILD.releases) btns.unshift({ label: 'Get the app', href: BUILD.releases });
-    message('This console needs the app', why, btns);
+    if (BUILD.releases && !con.soon) btns.unshift({ label: 'Get the app', href: BUILD.releases });
+    message(con.soon ? `${con.name} isn’t playable yet` : 'This console needs the app', why, btns);
     return;
   }
-  // system files
+  // system files (BIOS, firmware, keys) travel to the core as one archive
   const files = ((await DB.all('files')) || []).filter((f) => f.console === con.id);
-  const missing = (con.bios || []).filter((b) => b.req && !files.some((f) => f.name === b.f));
+  const missing = (con.bios || []).filter((b) => b.req && !files.some((f) => f.name === b.f || f.slot === b.f));
   if (canEjs && missing.length && !files.length) {
-    message(`${con.name} needs a BIOS`, `Add ${missing.map((m) => m.f).join(' or ')} from your own console in System files, then come back.`, [{ label: 'Add system files', href: 'index.html#' + con.id }]);
+    message(`${con.name} needs a BIOS`, `Add ${missing.map((m) => m.f).join(' or ')} from your own console under Setup, then come back.`, [{ label: 'Open setup', href: 'index.html#' + con.id }]);
     return;
   }
   let bios = null;

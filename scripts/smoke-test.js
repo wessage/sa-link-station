@@ -35,6 +35,26 @@ const log = [];
     await page.screenshot({ path: path.join(OUT, '4-after-right.png') });
     const started = await page.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started));
     log.push('EJS started: ' + started);
+    // leaving saves progress; Continue playing resumes it
+    await page.click('#back'); await page.waitForTimeout(4000);
+    log.push('stats after leaving: ' + await page.evaluate(() => JSON.stringify(SALINK.stats.all())));
+    await page.screenshot({ path: path.join(OUT, '7-continue.png') });
+    await page.locator('.ccard').first().click().catch(() => log.push('no continue card'));
+    await page.waitForTimeout(6000);
+    const sb2 = page.locator('#game [class*="start"]').first();
+    if (await sb2.count()) await sb2.click({ force: true }).catch(() => {});
+    await page.waitForTimeout(9000);
+    await page.screenshot({ path: path.join(OUT, '8-resumed.png') });
+    // search, style, console manager
+    await page.goto('http://localhost:8080/index.html'); await page.waitForTimeout(1200);
+    await page.keyboard.press('/'); await page.fill('#q', 'a'); await page.waitForTimeout(300);
+    log.push('search results for "a": ' + await page.locator('#sres .game').count());
+    await page.screenshot({ path: path.join(OUT, '9-search.png') });
+    await page.keyboard.press('Escape');
+    await page.click('#styleBtn'); await page.waitForTimeout(400); await page.screenshot({ path: path.join(OUT, '10-style.png') });
+    await page.keyboard.press('Escape');
+    await page.click('.cart.addc'); await page.waitForTimeout(400); await page.screenshot({ path: path.join(OUT, '11-consoles.png') });
+    await page.keyboard.press('Escape');
     let cat = []; try { cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'free', 'catalog.json'), 'utf8')); } catch (e) { log.push('no free catalog'); }
     for (const g of cat) {
       const pg = await ctx.newPage();
@@ -54,6 +74,10 @@ const log = [];
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const p2 = await phone.newPage();
     for (const id of ['n64', 'snes', 'psx']) { await p2.goto('http://localhost:8080/index.html#' + id); await p2.waitForTimeout(1200); await p2.screenshot({ path: path.join(OUT, `5-${id}-phone.png`), fullPage: true }); }
+    await p2.goto('http://localhost:8080/play.html#edit-snes'); await p2.waitForTimeout(1200); await p2.screenshot({ path: path.join(OUT, '12-edit-phone.png') });
+    const land = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+    const p3 = await land.newPage();
+    await p3.goto('http://localhost:8080/play.html#edit-psx'); await p3.waitForTimeout(1200); await p3.screenshot({ path: path.join(OUT, '13-edit-land.png') });
   } catch (e) { log.push('[smoke error] ' + (e && e.stack || e)); }
   await browser.close(); server.close();
   const manifest = fs.existsSync(path.join(ROOT, 'ejs-manifest.txt')) ? fs.readFileSync(path.join(ROOT, 'ejs-manifest.txt'), 'utf8') : '(no manifest)';

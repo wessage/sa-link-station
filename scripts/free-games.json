@@ -13,7 +13,8 @@
   ],
   "ext": "gbc",
   "license": "Code GPL-3.0 or later; graphics and music CC BY-SA 4.0",
-  "source": "https://github.com/AntonioND/ucity"
+  "source": "https://github.com/AntonioND/ucity",
+  "kind": "Open source"
  },
  {
   "id": "libbet",
@@ -28,7 +29,8 @@
   ],
   "ext": "gb",
   "license": "zlib License",
-  "source": "https://github.com/pinobatch/libbet"
+  "source": "https://github.com/pinobatch/libbet",
+  "kind": "Open source"
  },
  {
   "id": "supertiltbro",
@@ -43,7 +45,8 @@
   ],
   "ext": "nes",
   "license": "WTFPL",
-  "source": "https://github.com/sgadrat/super-tilt-bro"
+  "source": "https://github.com/sgadrat/super-tilt-bro",
+  "kind": "Open source"
  },
  {
   "id": "quantumburst",
@@ -59,7 +62,8 @@
   ],
   "ext": "bin",
   "license": "MIT License",
-  "source": "https://github.com/devpow112/quantum-burst"
+  "source": "https://github.com/devpow112/quantum-burst",
+  "kind": "Open source"
  },
  {
   "id": "nucularscience",
@@ -74,7 +78,8 @@
   ],
   "ext": "gba",
   "license": "zlib License (code and assets)",
-  "source": "https://github.com/LiquidFenrir/NucularScience"
+  "source": "https://github.com/LiquidFenrir/NucularScience",
+  "kind": "Open source"
  },
  {
   "id": "butanofighter",
@@ -84,12 +89,15 @@
   "about": "Stay alive while you shoot at everything that moves.",
   "repo": "GValiente/butano",
   "patterns": [
-   "*fighter*.gba",
-   "*fighter*.zip"
+   "butano-fighter.zip",
+   "*fighter*.zip",
+   "*fighter*.gba"
   ],
   "ext": "gba",
   "license": "Code zlib; assets CC BY-NC-SA 4.0",
-  "source": "https://github.com/GValiente/butano"
+  "source": "https://github.com/GValiente/butano",
+  "kind": "Open source",
+  "tag": "7.3.0"
  },
  {
   "id": "croom",
@@ -104,7 +112,8 @@
   ],
   "ext": "nes",
   "license": "GPL-3.0",
-  "source": "https://github.com/pinobatch/croom-nes"
+  "source": "https://github.com/pinobatch/croom-nes",
+  "kind": "Open source"
  },
  {
   "id": "thwaite",
@@ -119,7 +128,8 @@
   ],
   "ext": "nes",
   "license": "GPL",
-  "source": "https://github.com/pinobatch/thwaite-nes"
+  "source": "https://github.com/pinobatch/thwaite-nes",
+  "kind": "Open source"
  },
  {
   "id": "rhde",
@@ -134,6 +144,55 @@
   ],
   "ext": "nes",
   "license": "GNU All-Permissive License",
-  "source": "https://github.com/pinobatch/rhde-nes"
+  "source": "https://github.com/pinobatch/rhde-nes",
+  "kind": "Open source"
+ },
+ {
+  "id": "varooom3d",
+  "console": "gba",
+  "title": "Varooom 3D",
+  "author": "GValiente, Kaappis and tempest",
+  "about": "A top-down racer drawn in full 3D. Won GBA Jam 2021.",
+  "repo": "GValiente/butano",
+  "tag": "7.3.0",
+  "patterns": [
+   "varooom-3d.zip"
+  ],
+  "ext": "gba",
+  "license": "Code zlib License; art and music Creative Commons (see credits in the source)",
+  "kind": "Open source",
+  "source": "https://github.com/GValiente/butano/tree/master/games/varooom-3d"
+ },
+ {
+  "id": "squirreldomino",
+  "console": "nes",
+  "title": "Squirrel Domino",
+  "author": "NovaSquirrel",
+  "about": "A fast falling-capsule puzzle game for one or two players.",
+  "repo": "NovaSquirrel/SquirrelDomino",
+  "patterns": [
+   "*.nes",
+   "*.zip"
+  ],
+  "ext": "nes",
+  "license": "zlib License",
+  "kind": "Open source",
+  "source": "https://github.com/NovaSquirrel/SquirrelDomino"
+ },
+ {
+  "id": "novasquirrel",
+  "console": "nes",
+  "title": "Nova the Squirrel",
+  "author": "NovaSquirrel",
+  "about": "A platformer where you copy abilities from enemies.",
+  "repo": "NovaSquirrel/NovaTheSquirrel",
+  "patterns": [
+   "*.nes",
+   "*.zip"
+  ],
+  "ext": "nes",
+  "license": "Code GPL-3.0; art CC BY-NC 4.0",
+  "kind": "Open source",
+  "source": "https://github.com/NovaSquirrel/NovaTheSquirrel"
  }
 ]

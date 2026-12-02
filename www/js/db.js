@@ -112,5 +112,18 @@ const ago = (t) => {
   return new Date(t).toLocaleDateString();
 };
 const sizeText = (n) => n >= 1048576 ? (n / 1048576).toFixed(n >= 104857600 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-G.SALINK = Object.assign(G.SALINK || {}, { DB, store, settings, saveSettings, zipStore, unzipAll, hash, ago, sizeText });
+// per-game progress: last played, total play time, autosave time. Kept small so the home page can read it at once.
+const stats = {
+  all: () => store.get('stats', {}),
+  get: (id) => store.get('stats', {})[id] || null,
+  update(id, patch) { const all = store.get('stats', {}); all[id] = Object.assign({}, all[id], patch); store.set('stats', all); return all[id]; },
+  remove(id) { const all = store.get('stats', {}); delete all[id]; store.set('stats', all); },
+};
+const playtime = (ms) => {
+  const m = Math.round((ms || 0) / 60000);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return m + ' min';
+  return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+};
+G.SALINK = Object.assign(G.SALINK || {}, { DB, store, settings, saveSettings, zipStore, unzipAll, hash, ago, sizeText, stats, playtime });
 })(typeof window !== 'undefined' ? window : globalThis);
