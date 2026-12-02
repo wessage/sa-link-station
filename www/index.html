@@ -158,6 +158,13 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .chk input{width:22px;height:22px;accent-color:var(--sun)}
 .obar{height:10px;border-radius:5px;background:rgba(0,0,0,.3);overflow:hidden;margin:8px 0 4px}
 .obar span{display:block;height:100%;background:var(--mint);transition:width .2s}
+/* a big update ready to install (Android) */
+.updbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;margin:0 0 18px;padding:14px 16px;border-radius:16px;border:2px solid var(--sun)}
+.updbar b{font-size:17px}
+.updbar p{margin:2px 0 0;color:var(--dim);font-size:14px}
+.updbar .obar{grid-column:1/-1;margin:2px 0 0}
+.updbar .mini.go{background:var(--sun);color:#2a2208;height:44px;padding:0 20px;font-size:16px}
+@media(max-width:520px){.updbar{grid-template-columns:minmax(0,1fr)}.updbar .mini{justify-self:start}}
 .tb.dot{position:relative}
 .tb.dot::after{content:"";position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 2px var(--wall,#1d6463)}
 
@@ -183,6 +190,8 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
       <button class="tb" id="setBtn" type="button" aria-label="Controls"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg><span>Controls</span></button>
     </div>
   </header>
+
+  <section class="updbar glass" id="updBar" hidden aria-live="polite"></section>
 
   <section id="continueWrap" hidden>
     <div class="sechead"><h2 class="sec">Continue playing</h2></div>

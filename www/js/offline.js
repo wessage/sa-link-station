@@ -16,6 +16,11 @@ const $ = (s) => document.querySelector(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const UPDATE_BASE = store.get('updateBase', '') || 'https://raw.githubusercontent.com/wessage/sa-link-station/gh-pages/';
 const APK_URL = 'https://github.com/wessage/sa-link-station/releases/latest/download/SA-LINK-STATION.apk';
+// big updates install from inside the app (android-src/AppUpdatePlugin.java); older app versions open the download
+const C = window.Capacitor;
+const selfUpdate = () => BUILD.platform === 'android' && !!C && typeof C.nativePromise === 'function' &&
+  (typeof C.isPluginAvailable !== 'function' || C.isPluginAvailable('AppUpdate'));
+const callUpdate = (m, o) => C.nativePromise('AppUpdate', m, o || {});
 const ROOT = new URL('./', location.href).href;
 const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', svg: 'image/svg+xml',
   woff2: 'font/woff2', txt: 'text/plain', webmanifest: 'application/manifest+json' };
@@ -41,6 +46,9 @@ async function initApp() {
   let bundled;
   try { bundled = await getJSON('app-update.json?bundled=1'); } catch (e) { bundled = { version: Number(BUILD.version) || 0, files: [] }; }
   set({ bundled });
+  const had = store.get('appVersion', 0);
+  if (had && bundled.version > had) setTimeout(() => S.toast && S.toast(`Updated to build ${bundled.version}`), 800);
+  store.set('appVersion', bundled.version);
   const ov = store.get('overlay', null);
   if (ov && ov.version <= bundled.version) {
     // a newer app was installed: its built-in files win over the update downloaded for the old one
@@ -68,7 +76,7 @@ async function probe() {
 async function check(manual) {
   if (PLATFORM !== 'app') return;
   if (!navigator.onLine) { set({ status: 'offline' }); return; }
-  if (st.status === 'checking' || st.status === 'downloading') return;
+  if (['checking', 'downloading', 'fetching', 'installing', 'allow'].includes(st.status)) return;
   set({ status: 'checking', msg: '' });
   try {
     const remote = await getJSON(UPDATE_BASE + 'app-update.json?t=' + Date.now());
@@ -114,6 +122,62 @@ async function download(remote) {
   await register(remote.version);
   set({ status: 'ready', remote });
 }
+// ---------- big updates: download the new app and hand it to Android's installer ----------
+let listening = false;
+function listenUpdate() {
+  if (listening || typeof C.nativeCallback !== 'function') return;
+  listening = true;
+  C.nativeCallback('AppUpdate', 'addListener', { eventName: 'progress' }, (d) => {
+    if (d && st.status === 'fetching') set({ progress: { bytes: d.bytes || 0, total: d.total || 0 } });
+  });
+  C.nativeCallback('AppUpdate', 'addListener', { eventName: 'status' }, (d) => {
+    if (d && (d.status === 'installing' || d.status === 'confirm')) set({ status: 'installing' });
+  });
+}
+async function installUpdate() {
+  if (!st.remote) return;
+  if (!selfUpdate()) { location.href = APK_URL; return; }
+  try {
+    const can = await callUpdate('canInstall');
+    if (!can || !can.allowed) { set({ status: 'allow' }); return; }
+  } catch (e) { location.href = APK_URL; return; } // this app version can't install updates itself yet
+  listenUpdate();
+  set({ status: 'fetching', progress: { bytes: 0, total: 0 }, msg: '' });
+  try {
+    const r = await callUpdate('install', { url: APK_URL });
+    if (r && r.status === 'cancelled') { set({ status: 'install' }); S.toast && S.toast('Update cancelled. Tap Update when you’re ready.'); }
+    else if (r && r.status === 'failed') set({ status: 'updfailed', msg: r.message || 'Android couldn’t install it' });
+  } catch (e) {
+    if (e && e.code === 'permission') set({ status: 'allow' });
+    else set({ status: 'updfailed', msg: (e && e.message) || 'The download stopped' });
+  }
+}
+// back from the "Install unknown apps" setting: carry on if it was switched on
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || st.status !== 'allow' || !selfUpdate()) return;
+  try { const can = await callUpdate('canInstall'); if (can && can.allowed) installUpdate(); } catch (e) { /* stays */ }
+});
+function renderBar() {
+  const box = $('#updBar'); if (!box) return;
+  const r = st.remote, v = r && r.version;
+  const show = PLATFORM === 'app' && r && ['install', 'fetching', 'allow', 'installing', 'updfailed'].includes(st.status);
+  box.hidden = !show; box.textContent = '';
+  if (!show) return;
+  const text = el('div'), act = (label, on) => { const b = el('button', 'mini go', label); b.type = 'button'; b.addEventListener('click', on); box.append(b); };
+  box.append(text);
+  const say = (title, line) => { text.append(el('b', null, title)); if (line) text.append(el('p', null, line)); };
+  if (st.status === 'install') { say('Update available', `Build ${v} is ready to install. Your games, saves and settings stay.`); act('Update', installUpdate); }
+  else if (st.status === 'fetching') {
+    const p = st.progress || {}, pct = p.total ? Math.round((100 * p.bytes) / p.total) : 0;
+    say(`Downloading build ${v}`, p.total ? `${pct}%, ${sizeText(p.bytes)} of ${sizeText(p.total)}` : 'Starting the download');
+    const b = el('div', 'obar'), f = el('span'); f.style.width = pct + '%'; b.append(f); box.append(b);
+  } else if (st.status === 'allow') {
+    say('One more step', 'Android needs your OK once before SA LINK STATION can install its own updates. Turn on “Allow from this source”, then come back here.');
+    act('Open setting', () => callUpdate('allowInstalls').catch(() => { location.href = APK_URL; }));
+  } else if (st.status === 'installing') say(`Installing build ${v}`, 'If Android asks, tap Update. SA LINK STATION closes while it’s replaced; open it again if it doesn’t come back by itself.');
+  else if (st.status === 'updfailed') { say('The update didn’t finish', st.msg); act('Try again', installUpdate); }
+}
+
 function autoCheck() {
   if (PLATFORM === 'app' && navigator.onLine && Date.now() - store.get('lastCheck', 0) > 15 * 60000) check(false);
 }
@@ -186,14 +250,20 @@ function render() {
       offline: `You have build ${v}. You’re offline, so updates wait until you’re back online.`,
       downloading: `Downloading build ${r && r.version}.`,
       ready: `Updated to build ${r && r.version}. Restart to use it everywhere.`,
-      install: `Build ${r && r.version} has new emulators, so it needs a new app install. Your games and saves stay when you install it over this one.`,
+      install: `Build ${r && r.version} is a big update: it changes the emulators built into the app. Tap Update to install it; your games and saves stay.`,
+      fetching: `Downloading build ${r && r.version}.`,
+      allow: 'Android needs your OK once before SA LINK STATION can install its own updates.',
+      installing: `Installing build ${r && r.version}.`,
+      updfailed: `The update didn’t finish: ${st.msg}`,
       error: `Couldn’t check for updates: ${st.msg}`,
     }[st.status] || `You have build ${v}.`;
     box.append(el('p', null, line));
     if (st.status === 'downloading' && st.progress) box.append(bar(st.progress), el('p', 'hint', `${st.progress.done} of ${st.progress.count} files, ${sizeText(st.progress.bytes)} of ${sizeText(st.progress.total)}`));
     if (st.status === 'ready') button('mini go', 'Restart now', () => { location.href = 'index.html'; });
-    if (st.status === 'install') button('mini go', `Get build ${r.version}`, () => { location.href = APK_URL; });
-    button('mini', 'Check for updates', () => check(true), st.status === 'checking' || st.status === 'downloading');
+    if (st.status === 'fetching' && st.progress && st.progress.total) box.append(bar(st.progress));
+    if (st.status === 'install' || st.status === 'updfailed') button('mini go', 'Update', installUpdate);
+    if (st.status === 'allow') button('mini go', 'Open setting', () => callUpdate('allowInstalls').catch(() => { location.href = APK_URL; }));
+    button('mini', 'Check for updates', () => check(true), ['checking', 'downloading', 'fetching', 'installing'].includes(st.status));
     box.append(btns);
     const lc = store.get('lastCheck', 0);
     if (lc) box.append(el('p', 'hint', `Last checked ${ago(lc)}.`));
@@ -215,12 +285,12 @@ function render() {
   box.append(btns, el('p', 'hint', 'To open it like an app, add SA LINK STATION to your home screen from your browser’s menu.'));
 }
 listeners.push(() => {
-  render();
+  render(); renderBar();
   const b = $('#offBtn');
   if (b) b.classList.toggle('dot', st.status === 'install' || st.status === 'ready');
 });
 
-S.offline = { check, saveOffline, removeOffline, render, state: st, platform: PLATFORM };
+S.offline = { check, saveOffline, removeOffline, render, installUpdate, state: st, platform: PLATFORM };
 if (canSW) (PLATFORM === 'app' ? initApp() : register(0)).catch((e) => console.warn('offline setup', e));
 else if (PLATFORM === 'app') set({ status: 'idle' });
 }

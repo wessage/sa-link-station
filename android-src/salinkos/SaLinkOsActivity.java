@@ -132,6 +132,7 @@ public class SaLinkOsActivity extends Activity {
             getWindow().setAttributes(lp);
         }
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        SaLinkOsPlugin.preferRefreshRate(this, 60f); // the screen runs at the game's rate, not 120 or 144 Hz
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -314,10 +315,14 @@ public class SaLinkOsActivity extends Activity {
             }
             if (err != null) { fail(err); return; }
             loaded = true;
+            double fps = SaLinkOsNative.nativeFps();
+            note("frame rate " + fps);
+            if (fps > 20 && fps < 200) SaLinkOsPlugin.preferRefreshRate(SaLinkOsActivity.this, (float) fps);
             optionsText = SaLinkOsNative.nativeOptions();
             resumePending = resume && stateFile("auto").exists();
             startAudio();
             clockOn();
+            ui.post(SaLinkOsActivity.this::renderWhenNeeded);
             setStatus(null);
             event("{\"type\":\"ready\",\"aspect\":" + SaLinkOsNative.nativeAspect() + "}");
         }
@@ -395,7 +400,15 @@ public class SaLinkOsActivity extends Activity {
     // ---------- pause, play time ----------
     private void clockOn() { if (runStart == 0 && loaded) runStart = SystemClock.elapsedRealtime(); }
     private void clockOff() { if (runStart != 0) { runAcc += SystemClock.elapsedRealtime() - runStart; runStart = 0; } }
+    /** Draws continuously only while a game is running; otherwise only when something changes. */
+    private void renderWhenNeeded() {
+        if (gl == null) return;
+        boolean run = !failed && !exiting && !(loaded && (touchPaused || menuPaused || bgPaused));
+        gl.setRenderMode(run ? GLSurfaceView.RENDERMODE_CONTINUOUSLY : GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        if (!run) gl.requestRender();
+    }
     private void updatePause() {
+        renderWhenNeeded();
         boolean p = touchPaused || menuPaused || bgPaused;
         SaLinkOsNative.nativePause(p);
         if (p) clockOff(); else clockOn();
@@ -574,6 +587,7 @@ public class SaLinkOsActivity extends Activity {
     }
     private void fail(String msg) {
         failed = true;
+        ui.post(this::renderWhenNeeded);
         error = msg;
         Log.e(TAG, "failed: " + msg);
         event("{\"type\":\"error\",\"text\":" + JSONObject.quote(msg) + "}");

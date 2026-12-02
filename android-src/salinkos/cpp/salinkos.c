@@ -650,6 +650,7 @@ JNIEXPORT void JNICALL JNI(nativePause)(JNIEnv *env, jclass cls, jboolean p) { (
 JNIEXPORT void JNICALL JNI(nativeFast)(JNIEnv *env, jclass cls, jboolean f) { (void)env; (void)cls; fast = f ? 1 : 0; }
 JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) core.reset(); }
 JNIEXPORT jdouble JNICALL JNI(nativeSampleRate)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.sample_rate; }
+JNIEXPORT jdouble JNICALL JNI(nativeFps)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.fps; }
 JNIEXPORT jfloat JNICALL JNI(nativeAspect)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return aspect(); }
 JNIEXPORT jboolean JNICALL JNI(nativeShutdown)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return shutdown_requested; }
 

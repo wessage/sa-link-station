@@ -12,7 +12,7 @@ Get the newest **SA-LINK-STATION.apk** (Android) or **SA-LINK-STATION-Setup.exe*
 ## Offline play and updates
 
 - **Android and Windows apps:** every emulator and free game is built in, so they play without internet. Your games, saves and settings stay on the device.
-- **Android updates:** when online, the app checks for a newer build and downloads just the changed files in the background (`www/js/offline.js`, `www/sw.js`). Builds that change the emulators or the Android shell ask you to install the new APK instead; installing over the old one keeps everything.
+- **Android updates:** when online, the app checks for a newer build and downloads just the changed files in the background (`www/js/offline.js`, `www/sw.js`). Builds that change the emulators or the Android shell show **Update available** at the top of the home screen: tap **Update** and the app downloads the new version and hands it to Android's installer (`android-src/AppUpdatePlugin.java`). Android asks once for permission to install from SA LINK STATION and may ask you to confirm; the app closes while it's replaced, and your games, saves and settings stay.
 - **Windows updates** download and install by themselves.
 - **Browser:** pages you've opened work offline. **Offline > Save for offline** downloads every emulator and free game so every console plays without internet.
 
@@ -54,7 +54,7 @@ USB and Bluetooth controllers are detected automatically (the touch buttons hide
 - Emulation comes from [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPL-3.0), which runs the RetroArch cores in WebAssembly. `scripts/fetch-emulatorjs.sh` downloads it during the build; it isn't stored in this repo.
 - The web version also has a built-in Genesis engine (`www/js/native`) so it can play without EmulatorJS.
 - Android uses [Capacitor](https://capacitorjs.com/); Windows uses [Electron](https://www.electronjs.org/).
-- SA LINK OS (`android-src/salinkos`) is a small [libretro](https://www.libretro.com/) frontend written for this app: it loads an emulator core, draws with OpenGL ES, plays sound through AudioTrack and takes input from the touch controller (`www/os.html`) and physical controllers. Games run in a process of their own. `scripts/setup-salinkos.sh` downloads the prebuilt Dolphin, PPSSPP and Flycast cores (open source, GPL) for 64-bit ARM, with their system files, from the libretro buildbot during the build. The `ci-android` branch has the Android build report.
+- SA LINK OS (`android-src/salinkos`) is a small [libretro](https://www.libretro.com/) frontend written for this app: it loads an emulator core, draws with OpenGL ES, plays sound through AudioTrack and takes input from the touch controller (`www/os.html`) and physical controllers. Games run in a process of their own, and the screen runs at the game's own 60 frames a second while one plays instead of 120 or 144 Hz, which keeps phones and tablets cooler (the web emulators do the same). `scripts/setup-salinkos.sh` downloads the prebuilt Dolphin, PPSSPP and Flycast cores (open source, GPL) for 64-bit ARM, with their system files, from the libretro buildbot during the build. The `ci-android` branch has the Android build report.
 - The `ci-status` branch holds screenshots from the latest automated test.
 
 ## License notes

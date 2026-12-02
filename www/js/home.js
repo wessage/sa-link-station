@@ -42,7 +42,7 @@ const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', buil
 let games = [], files = [], free = [], current = null, preview = null;
 async function load() {
   // which SA LINK OS emulators this copy of the app has (Android)
-  if (S.salinkos) await Promise.race([S.salinkos.ready(), new Promise((r) => setTimeout(r, 3000))]);
+  if (S.salinkos) { S.salinkos.frameRate(0); await Promise.race([S.salinkos.ready(), new Promise((r) => setTimeout(r, 3000))]); }
   games = (await DB.all('games')) || [];
   files = ((await DB.all('files')) || []).filter((f) => f.console !== '_look');
   // games added to the short-lived separate MAME console move to Arcade, still on MAME 2003-Plus

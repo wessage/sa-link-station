@@ -19,6 +19,7 @@ final class SaLinkOsNative {
     static native void nativeFast(boolean fast);
     static native void nativeReset();
     static native double nativeSampleRate();
+    static native double nativeFps();
     static native float nativeAspect();
     static native boolean nativeShutdown();
     static native int nativeAudio(short[] out);

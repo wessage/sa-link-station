@@ -1,6 +1,10 @@
 package com.wessage.salinkstation;
 
+import android.app.Activity;
 import android.content.Intent;
+import android.view.Display;
+import android.view.Window;
+import android.view.WindowManager;
 import android.os.Build;
 import android.os.Process;
 import android.util.Base64;
@@ -120,6 +124,49 @@ public class SaLinkOsPlugin extends Plugin {
             if (d.hasExtra("error")) r.put("error", d.getStringExtra("error"));
         }
         call.resolve(r);
+    }
+
+    /**
+     * Games run at 60 (or 50) frames a second. On a 120 or 144 Hz screen everything is drawn more than twice
+     * as often as the game changes, which only makes the phone warm, so while a game plays the screen is
+     * asked to run at the game's own rate. 0 hands the choice back to Android.
+     */
+    static void preferRefreshRate(Activity a, float hz) {
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            try {
+                Window w = a.getWindow();
+                WindowManager.LayoutParams lp = w.getAttributes();
+                if (hz <= 0) {
+                    lp.preferredDisplayModeId = 0;
+                    lp.preferredRefreshRate = 0;
+                } else {
+                    Display d = Build.VERSION.SDK_INT >= 30 ? a.getDisplay() : a.getWindowManager().getDefaultDisplay();
+                    Display.Mode cur = d.getMode(), best = null;
+                    float bestScore = Float.MAX_VALUE;
+                    for (Display.Mode m : d.getSupportedModes()) {
+                        if (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight()) continue;
+                        float r = m.getRefreshRate();
+                        if (r + 1f < hz) continue; // slower than the game
+                        float k = Math.round(r / hz), off = Math.abs(r - k * hz);
+                        float score = r + (off > 1f ? 1000f : 0f); // the lowest rate that's a whole multiple of the game's
+                        if (score < bestScore) { bestScore = score; best = m; }
+                    }
+                    if (best == null) return;
+                    lp.preferredDisplayModeId = best.getModeId();
+                    lp.preferredRefreshRate = best.getRefreshRate();
+                }
+                w.setAttributes(lp);
+            } catch (Throwable t) {
+                // keep the screen as it is
+            }
+        });
+    }
+
+    @PluginMethod
+    public void frameRate(PluginCall call) {
+        preferRefreshRate(getActivity(), call.getFloat("hz", 0f));
+        call.resolve();
     }
 
     /** Removes a game's saved states, for when the game is removed. */

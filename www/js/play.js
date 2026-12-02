@@ -410,6 +410,7 @@ $('#keysBtn').addEventListener('click', () => {
 let resumeWanted = false;
 async function onReady() {
   plugins.emit('start', { title: game.title, console: con.id });
+  if (S.salinkos) S.salinkos.frameRate(60); // games run at 60 frames a second: no need for a 120 or 144 Hz screen
   clockOn();
   if (!resumeWanted) return;
   resumeWanted = false;
@@ -528,7 +529,7 @@ document.addEventListener('visibilitychange', () => {
   if (!engine) return;
   if (document.hidden) { if (!paused) $('#pauseBtn').click(); recordStats(); autosave(); }
 });
-addEventListener('pagehide', () => { recordStats(); try { engine && engine.flush && engine.flush(); } catch (e) { /* ignore */ } });
+addEventListener('pagehide', () => { if (S.salinkos) S.salinkos.frameRate(0); recordStats(); try { engine && engine.flush && engine.flush(); } catch (e) { /* ignore */ } });
 
 // ---------- what each touch button presses, per game ----------
 // e.g. Spy Hunter accelerates with Up: make A press Up. Several buttons can press the same input, so an

@@ -17,7 +17,7 @@ env:
   EJS_VERSION: 4.2.3
   # Raise when the Android shell changes (capacitor.config.json, android-src/). Phones then get a
   # "needs a new app install" prompt instead of a downloaded update.
-  NATIVE_VERSION: 5
+  NATIVE_VERSION: 6
   BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
@@ -114,7 +114,7 @@ jobs:
           node scripts/set-build.js android
           npx cap add android
           # answer the service worker's requests from the built-in files too (see android-src/MainActivity.java)
-          cp android-src/MainActivity.java android-src/ExternalPlayPlugin.java android/app/src/main/java/com/wessage/salinkstation/
+          cp android-src/MainActivity.java android-src/ExternalPlayPlugin.java android-src/AppUpdatePlugin.java android/app/src/main/java/com/wessage/salinkstation/
           # let the app see and open the emulator apps it hands games to (Android 11+ package visibility)
           python3 scripts/add-queries.py android/app/src/main/AndroidManifest.xml
           sed -i "s/versionCode 1$/versionCode ${BUILD_NUMBER}/; s/versionName \"1.0\"/versionName \"1.0.${BUILD_NUMBER}\"/" android/app/build.gradle

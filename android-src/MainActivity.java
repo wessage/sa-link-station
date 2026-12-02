@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ExternalPlayPlugin.class); // hands games to emulator apps on the phone
         registerPlugin(SaLinkOsPlugin.class); // plays games on SA LINK OS, the built-in emulation engine
+        registerPlugin(AppUpdatePlugin.class); // installs new versions of the app from inside it
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
