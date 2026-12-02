@@ -33,7 +33,7 @@ function badge(t) { const b = $('#badge'); b.textContent = t || ''; b.hidden = !
 // Stacked: the screen gets as much room as it can while the controller keeps at least ~240px.
 // Overlay (sideways phones/tablets): the screen fills the page and the controls float over its edges.
 function fit() {
-  const root = $('#root'), stage = $('#stage'), ar = con ? con.aspect : 4 / 3;
+  const root = $('#root'), stage = $('#stage'), ar = con ? (rotated ? 1 / con.aspect : con.aspect) : 4 / 3;
   const padOn = !$('#padwrap').hidden, ov = matchMedia(S.OVERLAY_MQ).matches;
   root.classList.toggle('overlay', ov); root.classList.toggle('nopad', !padOn);
   const cs = getComputedStyle(root);
@@ -62,17 +62,18 @@ function ejsEngine() {
     async start(blob, name, biosBlob) {
       const s = settings();
       Object.assign(window, {
-        EJS_player: '#game', EJS_core: game.core || con.core, EJS_gameUrl: new File([blob], con.cores ? arcadeName(name) : name), EJS_gameName: game.id,
+        EJS_player: '#game', EJS_core: game.core || con.core, EJS_gameUrl: new File([blob], con.id === 'arcade' ? arcadeName(name) : name), EJS_gameName: game.id,
         EJS_pathtodata: 'ejs/', EJS_startOnLoaded: true, EJS_color: '#ffc83d', EJS_backgroundColor: '#0b1414',
         EJS_volume: s.volume, EJS_threads: !!(con.threads && isolated), EJS_askBeforeExit: false, EJS_fixedSaveInterval: 8000,
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
         EJS_Buttons: { playPause: false, restart: false, mute: false, settings: false, fullscreen: false, saveState: false, loadState: false, screenRecord: false,
           gamepad: false, cheat: false, volume: false, saveSavFiles: false, loadSavFiles: false, quickSave: false, quickLoad: false, screenshot: false, cacheManager: false, exitEmulation: false },
         EJS_defaultControls: gamepad.ejsControls(), // the mapping from Controls > Game controller
+        EJS_defaultOptions: startOptions(), // filter, rotation and emulator settings from the Display sheet
         EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); onReady(); },
       });
       if (biosBlob) window.EJS_biosUrl = URL.createObjectURL(biosBlob);
-      arcadeWatch();
+      coreWatch();
       await loadScript('ejs/loader.js');
       const mo = new MutationObserver(hideEjsChrome); mo.observe($('#game'), { childList: true, subtree: true });
     },
@@ -194,7 +195,7 @@ function nativeEngine() {
       const sram = await DB.get('saves', game.id + ':sram');
       if (sram && sram.length === sys.sram.length) sys.sram.set(sram);
       sys.power();
-      canvas.hidden = false; ctx = canvas.getContext('2d', { alpha: false });
+      canvas.hidden = false; ctx = canvas.getContext('2d', { alpha: false }); applyNativeSmooth();
       this.ready = true;
       await onReady();
       blit();
@@ -212,51 +213,196 @@ function nativeEngine() {
   };
 }
 
-// ---------- arcade: two emulators ----------
-// FinalBurn Neo and MAME 2003-Plus each run games the other can't (Super Sprint needs MAME, for example).
-// A game that fails to start on one is moved to the other automatically, and the one that works is kept.
+// ---------- consoles with more than one emulator ----------
+// FinalBurn Neo and MAME run different arcade games, Beetle PSX draws sharper 3D than PCSX ReARMed, and so on.
+// A game that fails to start moves on to the console's next emulator by itself; the one that works is kept.
 // arcade emulators find the game by its zip name, so undo a browser's "ssprint (1).zip" and capitals
 const arcadeName = (n) => n.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').toLowerCase();
-const coreName = (v) => (con.cores.find(([c]) => c === v) || [v, v])[1];
-async function saveCore(core, trying) {
+const coreName = (v) => ((con.cores || []).find(([c]) => c === v) || [v, v])[1];
+async function saveCore(core, tried) {
   game.core = core === con.core ? undefined : core;
-  game.coreTrying = trying || undefined;
+  game.coreTried = tried && tried.length ? tried : undefined;
+  delete game.coreTrying;
   if (!game.free) await DB.put('games', game);
 }
-function arcadeWatch() {
+function coreWatch() {
   if (!con.cores || !game || game.free) return;
-  const t0 = Date.now(), cur = game.core || con.core, other = con.cores.find(([v]) => v !== cur);
+  const t0 = Date.now(), cur = game.core || con.core;
+  const tried = [...new Set([...(game.coreTried || []), cur])];
+  const next = con.cores.find(([v]) => !tried.includes(v));
   const iv = setInterval(async () => {
     const em = window.EJS_emulator;
     if (engine && engine.ready) {
       clearInterval(iv);
-      if (game.coreTrying) { await saveCore(cur, false); toast(`${game.title} runs on ${coreName(cur)}`); }
+      if (game.coreTried) { await saveCore(cur, null); toast(`${game.title} runs on ${coreName(cur)}`); }
       return;
     }
     if (em && em.failedToStart) {
       clearInterval(iv);
-      if (other && !game.coreTrying) { // first failure: try the other emulator
-        await saveCore(other[0], true);
-        message(`Trying ${other[1]}`, `${game.title} didn’t start on ${coreName(cur)}.`, []);
+      if (next) {
+        await saveCore(next[0], tried);
+        message(`Trying ${next[1]}`, `${game.title} didn’t start on ${coreName(cur)}.`, []);
         setTimeout(() => location.reload(), 900);
         return;
       }
-      await saveCore(con.core, false);
-      message('This game didn’t start', `Neither arcade emulator could open ${game.name}. The zip has to be named after the game (for example ssprint.zip) and match the emulator’s romset version: FinalBurn Neo uses current sets, MAME 2003-Plus uses MAME 0.78 sets.`,
+      await saveCore(con.core, null);
+      message('This game didn’t start', con.id === 'arcade'
+        ? `None of the arcade emulators could open ${game.name}. The zip has to be named after the game (for example ssprint.zip) and match the emulator’s romset version: FinalBurn Neo uses current sets, MAME 2003-Plus uses MAME 0.78 sets.`
+        : `None of the ${con.name} emulators could open ${game.name}. The file may be damaged, or not a ${con.name} game.`,
         [{ label: 'Back to games', href: 'index.html#' + con.id }]);
       return;
     }
     if (Date.now() - t0 > 20000) { // still loading: offer the switch without forcing it
       clearInterval(iv);
+      const other = next || con.cores.find(([v]) => v !== cur);
       if (!other) return;
       const bar = el('div', 'stuck');
       bar.append(el('span', null, `Not starting? Try this game on ${other[1]}.`));
       const b = el('button', 'pill', 'Switch'); b.type = 'button';
-      b.addEventListener('click', async () => { await saveCore(other[0], false); location.reload(); });
+      b.addEventListener('click', async () => { await saveCore(other[0], null); location.reload(); });
       bar.append(b); $('#screen').append(bar);
     }
   }, 500);
 }
+
+// ---------- display and graphics ----------
+// Filters (shaders) and rotation work on every emulator. Each emulator also lists its own settings
+// (resolution, renderer, texture filtering and so on); graphics ones are shown first.
+const SHADERS = [['disabled', 'Off'], ['crt-easymode.glslp', 'CRT'], ['crt-geom.glslp', 'CRT curved'], ['crt-aperture.glslp', 'CRT sharp'],
+  ['crt-lottes', 'CRT glow'], ['crt-zfast', 'Scanlines'], ['bicubic', 'Smooth'], ['2xScaleHQ.glslp', 'HQ 2x'], ['4xScaleHQ.glslp', 'HQ 4x'],
+  ['sabr', 'SABR'], ['mix-frames', 'LCD blend']];
+const ROTATIONS = [['0', 'Normal'], ['1', '90°'], ['2', '180°'], ['3', '270°']];
+const GRAPHICS = /resol|upscal|internal|render|filter|textur|bilinear|anti.?alias|msaa|fxaa|aspect|widescreen|frameskip|frame.?skip|dither|interlac|scanline|overscan|crop|gamma|bright|colou?r|palette|screen|layout|gfx|graphic|video|rdp|rsp|enhancement|hires|scale|shader|vsync|blend|lcd|ghost/i;
+const dispKey = () => 'display:' + con.id;
+const dispPrefs = () => Object.assign({ shader: 'disabled', rotation: '0', smooth: false, opts: {} }, store.get(dispKey(), {}));
+const coreKey = () => (game && game.core) || con.core;
+function startOptions() {
+  const d = dispPrefs(), o = {};
+  if (con.keyboard) o.keyboardInput = 'enabled'; // computer keyboards go straight to the emulator
+  if (d.shader && d.shader !== 'disabled') o.shader = d.shader;
+  if (d.rotation && d.rotation !== '0') o.videoRotation = d.rotation;
+  return Object.assign(o, (d.opts || {})[coreKey()] || {});
+}
+function setDisplay(patch, coreOpt) {
+  const d = dispPrefs();
+  if (patch) Object.assign(d, patch);
+  if (coreOpt) { d.opts = d.opts || {}; d.opts[coreKey()] = Object.assign({}, d.opts[coreKey()], coreOpt); }
+  store.set(dispKey(), d);
+  return d;
+}
+function applyEjs(option, value) {
+  const em = window.EJS_emulator;
+  try { if (em && em.menuOptionChanged) em.menuOptionChanged(option, value); } catch (e) { console.warn(e); }
+}
+function coreOptionList() { // "name|default; a|b|c" lines from the running core
+  let raw = '';
+  try { raw = window.EJS_emulator.gameManager.getCoreOptions() || ''; } catch (e) { raw = ''; }
+  return raw.split('\n').map((line) => {
+    const [head, vals] = line.split('; ');
+    if (!head || !vals) return null;
+    const [name, def] = head.split('|'), values = vals.split('|').map((v) => v.replace('(Default) ', ''));
+    if (values.length < 2) return null;
+    const label = name.replace(/_/g, ' ').replace(/.+-(.+)/, '$1');
+    return { name, def: def || values[0], values, label: label.charAt(0).toUpperCase() + label.slice(1) };
+  }).filter(Boolean);
+}
+function chips(list, cur, on) {
+  const box = el('div', 'dchips');
+  for (const [v, t] of list) {
+    const b = el('button', null, t); b.type = 'button'; b.setAttribute('aria-pressed', String(v === cur));
+    b.addEventListener('click', () => { on(v); for (const x of box.children) x.setAttribute('aria-pressed', String(x === b)); });
+    box.append(b);
+  }
+  return box;
+}
+function renderDisplay() {
+  const box = $('#dispBody'), d = dispPrefs(); box.textContent = '';
+  if (!engine || !engine.ready) { box.append(el('p', 'hint', 'Start the game first, then come back here to change how it looks.')); return; }
+  if (engine.kind !== 'ejs') {
+    box.append(el('h3', 'dsec', 'Pixels'), chips([['sharp', 'Sharp'], ['smooth', 'Smooth']], d.smooth ? 'smooth' : 'sharp', (v) => { setDisplay({ smooth: v === 'smooth' }); applyNativeSmooth(); }));
+    box.append(el('p', 'hint', 'The built-in Genesis engine has no other display settings. The Android and Windows apps have filters and more.'));
+    return;
+  }
+  box.append(el('h3', 'dsec', 'Filter'), chips(SHADERS, d.shader, (v) => { setDisplay({ shader: v }); applyEjs('shader', v); }));
+  box.append(el('h3', 'dsec', 'Rotate'), chips(ROTATIONS, d.rotation, (v) => { setDisplay({ rotation: v }); applyEjs('videoRotation', v); rotated = v === '1' || v === '3'; fit(); }));
+  const opts = coreOptionList(), saved = (d.opts || {})[coreKey()] || {};
+  const row = (o) => {
+    const r = el('label', 'dopt'), sel = el('select');
+    r.append(el('span', null, o.label), sel);
+    for (const v of o.values) { const op = el('option', null, v); op.value = v; sel.append(op); }
+    sel.value = saved[o.name] || o.def;
+    sel.addEventListener('change', () => { setDisplay(null, { [o.name]: sel.value }); applyEjs(o.name, sel.value); });
+    return r;
+  };
+  const gfx = opts.filter((o) => GRAPHICS.test(o.name + ' ' + o.label)), rest = opts.filter((o) => !gfx.includes(o));
+  box.append(el('h3', 'dsec', `${coreName(coreKey())} graphics`));
+  if (gfx.length) for (const o of gfx) box.append(row(o));
+  else box.append(el('p', 'hint', 'This emulator has no graphics settings of its own.'));
+  if (rest.length) { const det = el('details', 'dmore'); det.append(el('summary', null, `More ${coreName(coreKey())} settings`)); for (const o of rest) det.append(row(o)); box.append(det); }
+  const acts = el('div', 'rowbtns');
+  const restart = el('button', 'mini', 'Restart to apply'); restart.type = 'button';
+  restart.addEventListener('click', async () => { toast('Saving your progress'); await autosave(); recordStats(); store.set('resume', game.id); location.reload(); });
+  const reset = el('button', 'mini', 'Reset display'); reset.type = 'button';
+  reset.addEventListener('click', () => { const dd = dispPrefs(); if (dd.opts) delete dd.opts[coreKey()]; dd.shader = 'disabled'; dd.rotation = '0'; store.set(dispKey(), dd); applyEjs('shader', 'disabled'); applyEjs('videoRotation', '0'); rotated = false; fit(); renderDisplay(); toast('Display reset. Restart to reset emulator settings.'); });
+  acts.append(restart, reset); box.append(acts);
+  box.append(el('p', 'hint', 'Filters and rotation change right away. Some emulator settings, like resolution, only change after Restart to apply, which picks up where you are. Settings are saved for every ' + con.name + ' game.'));
+}
+let rotated = false;
+function applyNativeSmooth() { const c = $('#ncanvas'); if (c) c.style.imageRendering = dispPrefs().smooth ? 'auto' : 'pixelated'; }
+const openDisplay = () => { closeSheet(); renderDisplay(); $('#dispSheet').classList.add('open'); $('#scrim').classList.add('on'); };
+$('#dispBtn').addEventListener('click', openDisplay);
+$('#dispBtn2').addEventListener('click', openDisplay);
+$('#dispClose').addEventListener('click', () => { $('#dispSheet').classList.remove('open'); $('#scrim').classList.remove('on'); });
+$('#scrim').addEventListener('click', () => $('#dispSheet').classList.remove('open'));
+
+// ---------- on-screen keyboard for home computers ----------
+// Key presses go to the emulator as real keyboard events. Shift, Ctrl and Alt stay down until the next key.
+const K = (label, code, key, kc, cls) => ({ label, code, key, kc, cls });
+const letter = (c) => K(c, 'Key' + c, c.toLowerCase(), c.charCodeAt(0));
+const digit = (d) => K(d, 'Digit' + d, d, d.charCodeAt(0));
+const KEYROWS = [
+  [K('Esc', 'Escape', 'Escape', 27), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => K('F' + n, 'F' + n, 'F' + n, 111 + n)), K('Del', 'Backspace', 'Backspace', 8, 'w2')],
+  [...'1234567890'.split('').map(digit), K('-', 'Minus', '-', 189), K('=', 'Equal', '=', 187)],
+  [K('Tab', 'Tab', 'Tab', 9, 'w2'), ...'QWERTYUIOP'.split('').map(letter), K('Enter', 'Enter', 'Enter', 13, 'w2')],
+  [K('Ctrl', 'ControlLeft', 'Control', 17, 'w2 mod'), ...'ASDFGHJKL'.split('').map(letter), K(';', 'Semicolon', ';', 186), K("'", 'Quote', "'", 222)],
+  [K('Shift', 'ShiftLeft', 'Shift', 16, 'w2 mod'), ...'ZXCVBNM'.split('').map(letter), K(',', 'Comma', ',', 188), K('.', 'Period', '.', 190), K('/', 'Slash', '/', 191), K('↑', 'ArrowUp', 'ArrowUp', 38)],
+  [K('Alt', 'AltLeft', 'Alt', 18, 'w2 mod'), K('Space', 'Space', ' ', 32, 'w5'), K('←', 'ArrowLeft', 'ArrowLeft', 37), K('↓', 'ArrowDown', 'ArrowDown', 40), K('→', 'ArrowRight', 'ArrowRight', 39)],
+];
+const mods = { ShiftLeft: false, ControlLeft: false, AltLeft: false };
+function sendKey(k, down) {
+  const target = document.querySelector('#game canvas') || document.body;
+  const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key: k.key, code: k.code, keyCode: k.kc, which: k.kc,
+    shiftKey: mods.ShiftLeft, ctrlKey: mods.ControlLeft, altKey: mods.AltLeft, bubbles: true, cancelable: true });
+  target.dispatchEvent(ev);
+}
+function buildKeyboard() {
+  const kb = $('#kbd'); kb.textContent = '';
+  for (const r of KEYROWS) {
+    const row = el('div', 'row');
+    for (const k of r) {
+      const b = el('button', k.cls || null, k.label); b.type = 'button';
+      if (k.cls && k.cls.includes('mod')) {
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); mods[k.code] = !mods[k.code]; b.classList.toggle('on', mods[k.code]); sendKey(k, mods[k.code]); });
+      } else {
+        const up = () => {
+          if (!b.classList.contains('down')) return;
+          b.classList.remove('down'); sendKey(k, false);
+          for (const m of Object.keys(mods)) if (mods[m]) { mods[m] = false; const mk = KEYROWS.flat().find((x) => x.code === m); sendKey(mk, false); }
+          for (const x of kb.querySelectorAll('.on')) x.classList.remove('on');
+        };
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ } b.classList.add('down'); sendKey(k, true); if (navigator.vibrate && settings().haptics !== 'off') navigator.vibrate(8); });
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+      }
+      row.append(b);
+    }
+    kb.append(row);
+  }
+}
+$('#keysBtn').addEventListener('click', () => {
+  const kb = $('#kbd'); kb.hidden = !kb.hidden;
+  $('#keysBtn').classList.toggle('on', !kb.hidden);
+  if (!kb.children.length) buildKeyboard();
+});
 
 // ---------- resume, autosave, play time ----------
 let resumeWanted = false;
@@ -543,6 +689,8 @@ function makeController() {
   if (!game) { message('Game not found', 'It may have been removed from this device.', [{ label: 'Back to games', href: 'index.html' }]); return; }
   if (game.console === 'mame') { game.console = 'arcade'; game.core = game.core || 'mame2003_plus'; }
   con = consoleById(game.console);
+  rotated = ['1', '3'].includes(dispPrefs().rotation);
+  $('#keysBtn').hidden = !con.keyboard;
   $('#title').firstChild.textContent = game.title; $('#sub').textContent = con.name;
   $('#back').href = 'index.html#' + con.id;
   document.title = game.title + ' – SA LINK STATION';

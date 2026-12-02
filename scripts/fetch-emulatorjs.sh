@@ -6,7 +6,9 @@ VER="${EJS_VERSION:-4.2.3}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/www/ejs"
 TMP="$(mktemp -d)"
-CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo mame2003_plus"
+CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo mame2003_plus a5200 gearcoleco mednafen_pcfx puae vice_x64sc vice_x128 vice_xvic vice_xpet vice_xplus4 dosbox_pure"
+# second-choice emulators a game can be switched to; no WebGL1 "legacy" copies of these, to keep the app smaller
+ALT_CORES="nestopia parallel_n64 desmume desmume2015 mednafen_psx_hw mame2003 fbalpha2012_cps1 fbalpha2012_cps2"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 echo "== EmulatorJS $VER release assets"
@@ -34,7 +36,11 @@ done
 for c in $CORES; do
   [ -f "$OUT/cores/$c-wasm.data" ] || get "cores/$c-wasm.data" || echo "missing core: $c"
   [ -f "$OUT/cores/$c-legacy-wasm.data" ] || get "cores/$c-legacy-wasm.data" || true
-  case "$c" in ppsspp) [ -f "$OUT/cores/$c-thread-wasm.data" ] || get "cores/$c-thread-wasm.data" || true ;; esac
+  case "$c" in ppsspp|dosbox_pure) [ -f "$OUT/cores/$c-thread-wasm.data" ] || get "cores/$c-thread-wasm.data" || true ;; esac
+  [ -f "$OUT/cores/reports/$c.json" ] || get "cores/reports/$c.json" || true
+done
+for c in $ALT_CORES; do
+  [ -f "$OUT/cores/$c-wasm.data" ] || get "cores/$c-wasm.data" || echo "missing core: $c"
   [ -f "$OUT/cores/reports/$c.json" ] || get "cores/reports/$c.json" || true
 done
 
@@ -44,7 +50,8 @@ if [ -d "$OUT/cores" ]; then
     n="$(basename "$f")"; keep=0
     [ -d "$f" ] && keep=1
     for c in $CORES; do case "$n" in "$c"-*|"$c".*) keep=1 ;; esac; done
-    case "$n" in *thread*) case "$n" in ppsspp*) ;; *) keep=0 ;; esac ;; esac
+    for c in $ALT_CORES; do case "$n" in "$c"-wasm.data|"$c".*) keep=1 ;; esac; done
+    case "$n" in *thread*) case "$n" in ppsspp*|dosbox_pure*) ;; *) keep=0 ;; esac ;; esac
     [ "$keep" = 1 ] || rm -rf "$f"
   done
 fi

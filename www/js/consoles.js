@@ -12,7 +12,11 @@ const start = (t = 'Start') => ({ i: 3, t });
 // face layouts: x/y are button centres in units (one unit = one button plus the gap)
 const TWO = (lb, la, cb, ca) => [b(0, lb, 0, 0.42, cb), b(8, la, 1, 0, ca)];
 // Arcade games run on one of two emulators; each game can use either (see "Emulator" under Your games)
-const ARCADE_CORES = [['arcade', 'FinalBurn Neo'], ['mame2003_plus', 'MAME 2003-Plus']];
+const ARCADE_CORES = [['arcade', 'FinalBurn Neo'], ['mame2003_plus', 'MAME 2003-Plus'], ['mame2003', 'MAME 2003'],
+  ['fbalpha2012_cps1', 'FB Alpha 2012 (CPS-1)'], ['fbalpha2012_cps2', 'FB Alpha 2012 (CPS-2)']];
+// home computers: the touch pad is a joystick, and Keys opens an on-screen keyboard (play.js)
+const JOY = () => ({ left: ['dpad'], face: [b(0, 'Fire', 0, 0.42, CORAL, 1.25), b(8, 'Fire 2', 1.1, 0, GREY, 0.85)], center: [{ i: 2, t: 'Select' }, { i: 3, t: 'Start' }] });
+const VICE_EXT = ['d64', 'd71', 'd80', 'd81', 'd82', 'g64', 'x64', 't64', 'tap', 'prg', 'p00', 'crt', 'm3u', 'zip'];
 const ARCADE_PAD = { left: ['dpad'], face: [b(0, '1', 0, 0.7, SUN), b(8, '2', 1, 0.45, CORAL), b(11, '3', 2, 0.2, MINT), b(1, '4', 0, -0.32, GREY, 0.85), b(9, '5', 1, -0.57, GREY, 0.85), b(10, '6', 2, -0.82, GREY, 0.85)],
   center: [{ i: 2, t: 'Coin' }, { i: 3, t: 'Start' }] };
 const DIAMOND = (top, left, right, bottom, colors) => [
@@ -25,27 +29,27 @@ const SMALL4 = (up, down, left, right, c) => [
   b(up, '▲', 1, 0, c, 0.62), b(left, '◀', 0.45, 0.55, c, 0.62), b(right, '▶', 1.55, 0.55, c, 0.62), b(down, '▼', 1, 1.1, c, 0.62)];
 
 const CONSOLES = [
-  { id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', short: 'NES', core: 'nes', color: CORAL, ext: ['nes', 'fds', 'unf', 'unif', 'zip'], aspect: 4 / 3,
+  { id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', short: 'NES', core: 'nes', color: CORAL, ext: ['nes', 'fds', 'unf', 'unif', 'zip'], cores: [['nes', 'FCEUmm'], ['nestopia', 'Nestopia']], aspect: 4 / 3,
     pad: { left: ['dpad'], face: TWO('B', 'A', CORAL, CORAL), center: [sel(), start()] } },
   { id: 'snes', name: 'SNES', full: 'Super Nintendo', short: 'SNES', core: 'snes', color: LILAC, ext: ['smc', 'sfc', 'fig', 'swc', 'bs', 'zip'], aspect: 4 / 3,
     pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }, [SKY, LIME, CORAL, SUN]), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
-  { id: 'n64', name: 'N64', full: 'Nintendo 64', short: 'N64', core: 'n64', color: LIME, ext: ['n64', 'z64', 'v64', 'zip'], aspect: 4 / 3, note: 'Needs a recent phone or PC',
+  { id: 'n64', name: 'N64', full: 'Nintendo 64', short: 'N64', core: 'n64', color: LIME, ext: ['n64', 'z64', 'v64', 'zip'], cores: [['n64', 'Mupen64Plus-Next'], ['parallel_n64', 'ParaLLEl N64']], aspect: 4 / 3, note: 'Needs a recent phone or PC',
     pad: { left: ['stick'], face: [b(1, 'B', 0, 0.15, LIME), b(0, 'A', 0.62, 1.05, SKY, 1.1), ...SMALL4(23, 22, 21, 20, SUN).map((x) => ({ ...x, x: x.x + 1.55, y: x.y - 0.35 }))],
       shoulders: [{ i: 10, t: 'L' }, { i: 12, t: 'Z' }, { i: 11, t: 'R' }], center: [start()] } },
   { id: 'gb', name: 'Game Boy', full: 'Game Boy and Game Boy Color', short: 'GB', core: 'gb', color: MINT, ext: ['gb', 'gbc', 'dmg', 'zip'], aspect: 10 / 9,
     pad: { left: ['dpad'], face: TWO('B', 'A', PINK, PINK), center: [sel(), start()] }, bios: [{ f: 'gb_bios.bin', d: 'Game Boy boot ROM' }, { f: 'gbc_bios.bin', d: 'Game Boy Color boot ROM' }] },
   { id: 'gba', name: 'GBA', full: 'Game Boy Advance', short: 'GBA', core: 'gba', color: SKY, ext: ['gba', 'agb', 'zip'], aspect: 3 / 2,
     pad: { left: ['dpad'], face: TWO('B', 'A', SKY, SKY), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] }, bios: [{ f: 'gba_bios.bin', d: 'GBA BIOS' }] },
-  { id: 'nds', name: 'DS', full: 'Nintendo DS', short: 'DS', core: 'nds', color: '#e0e4ea', ext: ['nds', 'zip'], aspect: 2 / 3, note: 'Tap the lower screen to touch',
+  { id: 'nds', name: 'DS', full: 'Nintendo DS', short: 'DS', core: 'nds', color: '#e0e4ea', ext: ['nds', 'zip'], cores: [['nds', 'melonDS'], ['desmume', 'DeSmuME'], ['desmume2015', 'DeSmuME 2015']], aspect: 2 / 3, note: 'Tap the lower screen to touch',
     pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] },
     bios: [{ f: 'bios7.bin', d: 'ARM7 BIOS' }, { f: 'bios9.bin', d: 'ARM9 BIOS' }, { f: 'firmware.bin', d: 'DS firmware' }] },
-  { id: 'segaMD', name: 'Genesis', full: 'Sega Genesis / Mega Drive', short: 'MD', core: 'segaMD', color: SUN, ext: ['md', 'gen', 'smd', 'bin', 'zip'], aspect: 4 / 3, native: true,
+  { id: 'segaMD', name: 'Genesis', full: 'Sega Genesis / Mega Drive', short: 'MD', core: 'segaMD', color: SUN, ext: ['md', 'gen', 'smd', 'bin', 'zip'], cores: [['segaMD', 'Genesis Plus GX'], ['picodrive', 'PicoDrive']], aspect: 4 / 3, native: true,
     pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] } },
-  { id: 'segaMS', name: 'Master System', full: 'Sega Master System', short: 'SMS', core: 'segaMS', color: '#ff9a7a', ext: ['sms', 'sg', 'zip'], aspect: 4 / 3,
+  { id: 'segaMS', name: 'Master System', full: 'Sega Master System', short: 'SMS', core: 'segaMS', color: '#ff9a7a', ext: ['sms', 'sg', 'zip'], cores: [['segaMS', 'SMS Plus'], ['genesis_plus_gx', 'Genesis Plus GX'], ['picodrive', 'PicoDrive']], aspect: 4 / 3,
     pad: { left: ['dpad'], face: TWO('1', '2', GREY, GREY), center: [start('Pause')] } },
   { id: 'segaGG', name: 'Game Gear', full: 'Sega Game Gear', short: 'GG', core: 'segaGG', color: '#9ad0ff', ext: ['gg', 'zip'], aspect: 10 / 9,
     pad: { left: ['dpad'], face: TWO('1', '2', SKY, SKY), center: [start()] } },
-  { id: 'segaCD', name: 'Sega CD', full: 'Sega CD / Mega-CD', short: 'SCD', core: 'segaCD', color: '#ffd77a', ext: ['cue', 'chd', 'iso', 'bin', 'zip'], aspect: 4 / 3,
+  { id: 'segaCD', name: 'Sega CD', full: 'Sega CD / Mega-CD', short: 'SCD', core: 'segaCD', color: '#ffd77a', ext: ['cue', 'chd', 'iso', 'bin', 'zip'], cores: [['segaCD', 'Genesis Plus GX'], ['picodrive', 'PicoDrive']], aspect: 4 / 3,
     pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] },
     bios: [{ f: 'bios_CD_U.bin', d: 'US BIOS', req: true }, { f: 'bios_CD_E.bin', d: 'Europe BIOS' }, { f: 'bios_CD_J.bin', d: 'Japan BIOS' }] },
   { id: 'sega32x', name: '32X', full: 'Sega 32X', short: '32X', core: 'sega32x', color: '#ffb05e', ext: ['32x', 'zip'], aspect: 4 / 3,
@@ -53,7 +57,7 @@ const CONSOLES = [
   { id: 'segaSaturn', name: 'Saturn', full: 'Sega Saturn', short: 'SAT', core: 'segaSaturn', color: '#a8b4ff', ext: ['cue', 'chd', 'iso', 'zip'], aspect: 4 / 3, note: 'Needs a recent phone or PC',
     pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 9, t: 'X' }, { i: 10, t: 'Y' }, { i: 11, t: 'Z' }]), shoulders: [{ i: 12, t: 'L' }, { i: 13, t: 'R' }], center: [start()] },
     bios: [{ f: 'saturn_bios.bin', d: 'Saturn BIOS' }] },
-  { id: 'psx', name: 'PlayStation', full: 'PlayStation (PS1)', short: 'PS1', core: 'psx', color: '#b9c3d6', ext: ['cue', 'chd', 'pbp', 'iso', 'img', 'bin', 'm3u', 'zip'], aspect: 4 / 3,
+  { id: 'psx', name: 'PlayStation', full: 'PlayStation (PS1)', short: 'PS1', core: 'psx', color: '#b9c3d6', ext: ['cue', 'chd', 'pbp', 'iso', 'img', 'bin', 'm3u', 'zip'], cores: [['psx', 'PCSX ReARMed'], ['mednafen_psx_hw', 'Beetle PSX HW (sharper 3D)']], aspect: 4 / 3,
     note: 'Works without a BIOS. Add yours for best results',
     pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
     bios: [{ f: 'scph5501.bin', d: 'US BIOS' }, { f: 'scph5500.bin', d: 'Japan BIOS' }, { f: 'scph5502.bin', d: 'Europe BIOS' }] },
@@ -83,6 +87,26 @@ const CONSOLES = [
   { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo and MAME 2003-Plus)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3,
     note: 'Keep each zip named after its game (for example ssprint.zip). Games start on FinalBurn Neo and move to MAME 2003-Plus by themselves if they don’t run there; you can also pick the emulator under Your games',
     cores: ARCADE_CORES, pad: ARCADE_PAD },
+  { id: 'atari5200', name: 'Atari 5200', full: 'Atari 5200', short: '5200', core: 'atari5200', color: '#d6b38a', ext: ['a52', 'bin', 'zip'], aspect: 4 / 3,
+    pad: { left: ['stick', 'dpad'], face: TWO('2', '1', SUN, CORAL), center: [sel('Pause'), start()] },
+    bios: [{ f: '5200.rom', d: 'Atari 5200 BIOS', req: true }] },
+  { id: 'coleco', name: 'ColecoVision', full: 'ColecoVision', short: 'CV', core: 'coleco', color: '#8fb0ff', ext: ['col', 'cv', 'rom', 'bin', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: TWO('R', 'L', CORAL, SUN), center: [sel('*'), start('#')] },
+    bios: [{ f: 'colecovision.rom', d: 'ColecoVision BIOS', req: true }] },
+  { id: 'pcfx', name: 'PC-FX', full: 'NEC PC-FX', short: 'PCFX', core: 'pcfx', color: '#c6bcff', ext: ['cue', 'ccd', 'toc', 'chd', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: SIXROW([{ i: 0, t: 'I' }, { i: 8, t: 'II' }, { i: 11, t: 'III' }], [{ i: 1, t: 'IV' }, { i: 9, t: 'V' }, { i: 10, t: 'VI' }]), center: [sel(), start('Run')] },
+    bios: [{ f: 'pcfx.rom', d: 'PC-FX BIOS', req: true }] },
+  { id: 'amiga', name: 'Amiga', full: 'Commodore Amiga', short: 'AMI', core: 'amiga', color: '#ffa477', ext: ['adf', 'adz', 'dms', 'fdi', 'ipf', 'hdf', 'hdz', 'lha', 'm3u', 'zip'], aspect: 4 / 3, keyboard: true,
+    note: 'Without a Kickstart file it uses a free built-in replacement, which runs most but not all games',
+    pad: JOY(), bios: [{ f: 'kick34005.A500', d: 'Kickstart 1.3, for Amiga 500 games' }, { f: 'kick40068.A1200', d: 'Kickstart 3.1, for Amiga 1200 games' }] },
+  { id: 'c64', name: 'Commodore 64', full: 'Commodore 64', short: 'C64', core: 'c64', color: '#a9a4ff', ext: VICE_EXT, aspect: 4 / 3, keyboard: true, pad: JOY() },
+  { id: 'c128', name: 'Commodore 128', full: 'Commodore 128', short: 'C128', core: 'c128', color: '#9c9ad6', ext: VICE_EXT, aspect: 4 / 3, keyboard: true, pad: JOY() },
+  { id: 'vic20', name: 'VIC-20', full: 'Commodore VIC-20', short: 'VIC', core: 'vic20', color: '#e6c47a', ext: ['d64', 'prg', 'tap', 'crt', '20', '40', '60', 'a0', 'b0', 'm3u', 'zip'], aspect: 4 / 3, keyboard: true, pad: JOY() },
+  { id: 'plus4', name: 'Plus/4', full: 'Commodore Plus/4 and 16', short: '+4', core: 'plus4', color: '#b8c0cc', ext: ['d64', 'prg', 'tap', 'crt', 'm3u', 'zip'], aspect: 4 / 3, keyboard: true, pad: JOY() },
+  { id: 'pet', name: 'PET', full: 'Commodore PET', short: 'PET', core: 'pet', color: '#9fd6a0', ext: ['d64', 'prg', 'tap', 'm3u', 'zip'], aspect: 4 / 3, keyboard: true, pad: JOY() },
+  { id: 'dos', name: 'DOS', full: 'MS-DOS PC', short: 'DOS', core: 'dos', color: '#8f9bb0', ext: ['zip', 'dosz', 'exe', 'com', 'bat', 'iso', 'cue', 'img', 'ima', 'vhd', 'm3u'], aspect: 4 / 3,
+    threads: true, keyboard: true, note: 'Windows app only for now: its emulator needs multi-threading',
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
 ];
 
 // Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:

@@ -18,7 +18,9 @@ Get the newest **SA-LINK-STATION.apk** (Android) or **SA-LINK-STATION-Setup.exe*
 
 ## Consoles
 
-NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, Saturn, PlayStation, TurboGrafx-16 / PC Engine, Neo Geo Pocket, Virtual Boy, Atari Lynx, WonderSwan, Atari 2600, Atari 7800, Jaguar, 3DO and arcade. Arcade games run on FinalBurn Neo and move to MAME 2003-Plus by themselves when FinalBurn Neo can't run them.
+NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, Saturn, PlayStation, PSP, TurboGrafx-16 / PC Engine, PC-FX, Neo Geo Pocket, Virtual Boy, Atari Lynx, WonderSwan, Atari 2600, 5200 and 7800, Jaguar, ColecoVision, 3DO, arcade, Amiga, Commodore 64, 128, VIC-20, Plus/4 and PET, and DOS.
+
+Several consoles have more than one emulator (NES, N64, DS, PlayStation, Master System, Genesis, Sega CD and arcade). A game that won't start on one moves to the next by itself, and you can pick one per game under Your games. **Display** (while playing) has filters such as CRT and scanlines, rotation, and each emulator's own graphics settings like internal resolution. Computers get an on-screen keyboard (**Keys**).
 
 PSP runs in the Windows app only for now, because its emulator needs multi-threading that Android's web view doesn't allow.
 

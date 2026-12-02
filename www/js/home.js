@@ -23,6 +23,7 @@ function availability(c) {
     return { ok: true };
   }
   if (c.native) return { ok: true };
+  if (c.threads) return { ok: false, why: 'Windows app only', long: 'Plays in the Windows app' };
   return { ok: false, why: 'Needs the app', long: 'Plays in the Android and Windows app' };
 }
 const statusOf = (c) => { const av = availability(c); return av.ok ? ['ok', 'Plays here'] : c.soon ? ['soon', 'Setup only'] : ['opt', av.why]; };

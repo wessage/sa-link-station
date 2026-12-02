@@ -12,6 +12,22 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 const log = [];
+// Tiny test programs written here (not downloaded), so the new computer emulators get started too:
+// a C64 BASIC program that prints SA LINK STATION forever, and a DOS .com that prints it once.
+(function addSelfTests() {
+  const dir = path.join(ROOT, 'free'); fs.mkdirSync(dir, { recursive: true });
+  const msg = Buffer.from('"SA LINK STATION"', 'latin1');
+  const line1 = Buffer.concat([Buffer.from([0, 0, 10, 0, 0x99]), msg, Buffer.from([0])]);
+  const next1 = 0x0801 + line1.length; line1.writeUInt16LE(next1, 0);
+  const line2 = Buffer.from([0, 0, 20, 0, 0x89, 0x31, 0x30, 0]); line2.writeUInt16LE(next1 + line2.length, 0);
+  fs.writeFileSync(path.join(dir, 'selftest-c64.prg'), Buffer.concat([Buffer.from([0x01, 0x08]), line1, line2, Buffer.from([0, 0])]));
+  fs.writeFileSync(path.join(dir, 'selftest-dos.com'), Buffer.concat([Buffer.from([0xB4, 0x09, 0xBA, 0x09, 0x01, 0xCD, 0x21, 0xEB, 0xFE]), Buffer.from('SA LINK STATION$', 'latin1')]));
+  const file = path.join(dir, 'catalog.json');
+  let cat = []; try { cat = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { cat = []; }
+  cat.push({ id: 'selftest-c64', console: 'c64', title: 'Self-test (C64)', author: 'SA LINK STATION', license: 'Test program', kind: 'Demo', file: 'selftest-c64.prg', size: 40 },
+    { id: 'selftest-dos', console: 'dos', title: 'Self-test (DOS)', author: 'SA LINK STATION', license: 'Test program', kind: 'Demo', file: 'selftest-dos.com', size: 25 });
+  fs.writeFileSync(file, JSON.stringify(cat));
+})();
 (async () => {
   await new Promise((r) => server.listen(8080, r));
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -55,6 +71,7 @@ const log = [];
     await page.keyboard.press('Escape');
     await page.click('.cart.addc'); await page.waitForTimeout(400); await page.screenshot({ path: path.join(OUT, '11-consoles.png') });
     await page.keyboard.press('Escape');
+    try { const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'app-update.json'), 'utf8')); log.push('cores: ' + m.ejsFiles.map((f) => f[0]).filter((p) => /cores\/[^/]+-wasm\.data$/.test(p)).map((p) => p.split('/').pop().replace('-wasm.data', '')).join(' ')); } catch (e) { log.push('no core list'); }
     let cat = []; try { cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'free', 'catalog.json'), 'utf8')); } catch (e) { log.push('no free catalog'); }
     for (const g of cat) {
       const pg = await ctx.newPage();
