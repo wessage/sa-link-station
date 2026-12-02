@@ -67,6 +67,10 @@ html,body{overflow:hidden}
 .sliders input{height:28px}
 .esel{background:rgba(255,200,61,.12);border-radius:10px;padding:4px 10px;margin:4px 0}
 .esel[hidden]{display:none}
+.elab{font-size:13px;font-weight:600;color:var(--dim);margin:6px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.chips button{min-width:44px;height:38px;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700}
+.chips button[aria-pressed=true]{background:var(--sun);color:#2a2208}
 .erow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
 .erow .grow{flex:1}
 .eacts{position:sticky;bottom:-12px;background:var(--sheet,#123f3f);padding:8px 0 4px;margin-bottom:-4px}
@@ -99,7 +103,8 @@ html,body{overflow:hidden}
 
   <section class="editor" id="editor" aria-label="Customize controls" hidden>
     <div class="ehead"><b>Customize controls<small id="eWhere"></small></b><button class="mini" id="eMin" type="button">Hide panel</button></div>
-    <div class="esel" id="eSelWrap" hidden><label class="sliders" style="display:block;font-size:13px;font-weight:600;color:var(--dim)"><span id="eSelName"></span><input id="eSel" type="range" min="0.3" max="4" step="0.05" style="width:100%"></label></div>
+    <div class="esel" id="eSelWrap" hidden><label class="sliders" style="display:block;font-size:13px;font-weight:600;color:var(--dim)"><span id="eSelName"></span><input id="eSel" type="range" min="0.3" max="4" step="0.05" style="width:100%"></label>
+      <div id="eActWrap" hidden><div class="elab" id="eActName"></div><div class="chips" id="eActs" role="group"></div></div></div>
     <div class="ebody">
       <div class="seg" id="ePreset" role="group" aria-label="Layout preset"></div>
       <div class="sliders">
@@ -109,7 +114,7 @@ html,body{overflow:hidden}
         <label>See-through<input id="eOp" type="range" min="0.3" max="1" step="0.05"></label>
       </div>
       <div class="erow"><label class="chk"><input type="checkbox" id="eSnap"> Snap to grid</label><div class="grow"></div><button class="mini" id="eReset" type="button">Reset to default</button></div>
-      <p class="hint">Drag any button to move it, or tap one to resize it on its own. Upright and sideways layouts are saved separately. Spacing and presets rearrange the buttons.</p>
+      <p class="hint">Drag any button to move it. Tap one to resize it or change what it presses in this game. Upright and sideways layouts are saved separately. Spacing and presets rearrange the buttons.</p>
       <div class="erow eacts"><button class="mini" id="eCancel" type="button">Cancel</button><div class="grow"></div><button class="mini" id="eSaveAll" type="button">Save for all consoles</button><button class="mini go" id="eSave" type="button">Save</button></div>
     </div>
   </section>

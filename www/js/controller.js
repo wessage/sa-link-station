@@ -166,6 +166,7 @@ class Controller {
       e.dataset.k = it.k; if (it.i != null) e.dataset.i = it.i;
       e.style.left = it.x * W + 'px'; e.style.top = it.y * H + 'px';
       e.classList.add('item'); if (this.sel === it.k) e.classList.add('sel');
+      if (it.t === 'btn' && this.sub && this.sub[it.i]) e.append(el('small', 'sub', this.sub[it.i]));
       root.append(e); this.els.set(it.k, e);
     }
     const face = this.items.filter((it) => it.role === 'face');
@@ -293,6 +294,8 @@ class Controller {
     for (const k of this.root.querySelectorAll('.stick .knob')) k.style.transform = sp ? `translate(${(sp.kx || 0) * 34}%, ${(sp.ky || 0) * 34}%)` : '';
   }
   // ---------- editor ----------
+  // small hint under a button whose action was changed for this game, e.g. "↑" when A presses Up
+  setSub(map) { this.sub = map || {}; if (this.items) this.render(); }
   setEditing(on) { this.editing = on; this.sel = null; this.release(); this.render(); }
   select(k) { this.sel = k; for (const [kk, e] of this.els) e.classList.toggle('sel', kk === k); if (this.onSelect) this.onSelect(k ? this.items.find((x) => x.k === k) : null); }
   resizeSelected(f) { const it = this.items.find((x) => x.k === this.sel); if (!it) return; it.s = Math.max(0.3, Math.min(4, f)); this.custom = true; this.render(); }

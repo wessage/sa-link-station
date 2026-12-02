@@ -335,6 +335,65 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => { recordStats(); try { engine && engine.flush && engine.flush(); } catch (e) { /* ignore */ } });
 
+// ---------- what each touch button presses, per game ----------
+// e.g. Spy Hunter accelerates with Up: make A press Up. Several buttons can press the same input, so an
+// input stays held while any button mapped to it is down.
+let remap = {};
+const held = new Map(), sent = new Map();
+const targetsOf = (s) => (remap[s] && remap[s].length ? remap[s] : [s]);
+function sendInput(s, v) {
+  held.set(s, v);
+  for (const t of targetsOf(s)) {
+    let val = 0;
+    for (const [src, hv] of held) if (hv && targetsOf(src).includes(t)) val = Math.max(val, hv);
+    if ((sent.get(t) || 0) !== val) { sent.set(t, val); if (engine) engine.input(t, val); }
+  }
+}
+function releaseAll() { for (const [t, v] of sent) if (v && engine) engine.input(t, 0); held.clear(); sent.clear(); }
+const DIRS = [[4, 'Up', '↑'], [5, 'Down', '↓'], [6, 'Left', '←'], [7, 'Right', '→']];
+function padInputs() { // directions plus this console's own buttons, in pad order
+  const list = DIRS.map(([i, name, short]) => ({ i, name, short }));
+  const seen = new Set(list.map((x) => x.i));
+  for (const b of [...(con.pad.face || []), ...(con.pad.shoulders || []), ...(con.pad.center || [])]) {
+    if (b && typeof b.i === 'number' && !seen.has(b.i)) { seen.add(b.i); list.push({ i: b.i, name: b.t, short: b.t }); }
+  }
+  return list;
+}
+function loadRemap() { remap = (game && store.get('btnmap:' + game.id, null)) || {}; paintSubs(); }
+function paintSubs() {
+  if (!ctl) return;
+  const names = new Map(padInputs().map((x) => [x.i, x.short])), sub = {};
+  for (const [s, ts] of Object.entries(remap)) sub[s] = ts.map((t) => names.get(t) || '?').join('+');
+  ctl.setSub(sub);
+}
+function setRemap(s, targets) {
+  releaseAll();
+  if (!targets.length || (targets.length === 1 && targets[0] === s)) delete remap[s]; else remap[s] = targets;
+  store.set('btnmap:' + game.id, Object.keys(remap).length ? remap : null);
+  paintSubs();
+}
+function paintActions(it) {
+  const wrap = $('#eActWrap');
+  wrap.hidden = !game || !it || it.t !== 'btn';
+  if (wrap.hidden) return;
+  const box = $('#eActs'); box.textContent = '';
+  $('#eActName').textContent = `${it.label} presses (${game.title} only)`;
+  const cur = targetsOf(it.i);
+  for (const x of padInputs()) {
+    const b = el('button', null, x.name); b.type = 'button';
+    b.setAttribute('aria-pressed', String(cur.includes(x.i)));
+    b.addEventListener('click', () => {
+      const now = targetsOf(it.i).slice(), at = now.indexOf(x.i);
+      if (at >= 0) now.splice(at, 1); else now.push(x.i);
+      if (!now.length) { toast(`${it.label} has to press something`); return; }
+      setRemap(it.i, now);
+      ctl.select(it.k); // the controller redrew; keep the button selected
+      toast(`In ${game.title}, ${it.label} now presses ${now.map((t) => padInputs().find((p) => p.i === t).name).join(' + ')}`);
+    });
+    box.append(b);
+  }
+}
+
 // ---------- layout editor ----------
 let editing = false, pausedForEdit = false, saved = null;
 const ITEM_NAMES = { dpad: 'D-pad', stick: 'Stick' };
@@ -386,10 +445,11 @@ function buildEditor() {
     $('#eSelWrap').hidden = !it; if (!it) return;
     $('#eSelName').textContent = 'Size of ' + (ITEM_NAMES[it.t] || it.label || 'button');
     $('#eSel').value = it.s;
+    paintActions(it);
   };
   $('#eSel').addEventListener('input', () => ctl.resizeSelected(+$('#eSel').value));
   $('#eReset').addEventListener('click', () => { ctl.resetToDefault(); paintEditor(); $('#eSelWrap').hidden = true; toast('Back to the default layout. Save to keep it.'); });
-  $('#eCancel').addEventListener('click', () => { ctl.reload(Object.assign({}, saved.o)); closeEditor(); });
+  $('#eCancel').addEventListener('click', () => { ctl.reload(Object.assign({}, saved.o)); paintSubs(); closeEditor(); });
   $('#eSave').addEventListener('click', () => { S.saveCtlOpts(con.id, ctl.o, false); ctl.saveLayout(); toast('Saved for ' + con.name); closeEditor(); });
   $('#eSaveAll').addEventListener('click', () => {
     S.saveCtlOpts(con.id, ctl.o, true); ctl.saveLayout();
@@ -404,8 +464,9 @@ $('#editBtn2').addEventListener('click', openEditor);
 addEventListener('hashchange', () => location.reload()); // another game or console was picked
 function makeController() {
   const o = Object.assign({}, S.loadCtlOpts(con.id), { cid: con.id, onPress: () => plugins.emit('press') });
-  ctl = new Controller($('#pad'), con.pad, o, (i, v) => engine && engine.input(i, v));
+  ctl = new Controller($('#pad'), con.pad, o, sendInput);
   buildEditor();
+  loadRemap();
 }
 (async () => {
   const id = location.hash.slice(1) || store.get('play', '');
