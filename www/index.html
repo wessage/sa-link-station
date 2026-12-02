@@ -89,7 +89,9 @@ h3{font-size:16px;margin:22px 0 8px}
 .game .m{font-size:13px;color:var(--dim)}
 .game .acts{display:flex;gap:6px}
 .coresel{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px;color:var(--dim)}
-.coresel select{height:34px;border:0;border-radius:8px;background:rgba(0,0,0,.3);color:var(--ink);font-weight:600;padding:0 8px}
+.coresel select{height:34px;border:0;border-radius:8px;background:rgba(0,0,0,.3);color:var(--ink);font-weight:600;padding:0 8px;min-width:0;max-width:100%}
+/* narrow phones: a game with Resume, Restart and Remove puts its buttons on their own line */
+@media(max-width:560px){.game:has(.acts>:nth-child(3)){grid-template-columns:auto minmax(0,1fr)}.game:has(.acts>:nth-child(3)) .acts{grid-column:1/-1;justify-content:flex-end}}
 .play{height:44px;padding:0 18px;border-radius:12px;background:var(--mint);color:#10302b;font-weight:700}
 .play:disabled{opacity:.4;cursor:default}
 .ghost{height:44px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.1);font-weight:700}
@@ -98,6 +100,7 @@ h3{font-size:16px;margin:22px 0 8px}
 .rm.armed{width:auto;padding:0 10px;background:var(--coral);color:#2a1008}
 .empty{background:rgba(0,0,0,.16);border-radius:12px;padding:14px;color:var(--dim);font-size:15px}
 .setsum{display:flex;align-items:center;gap:8px;font-weight:600;margin:0 0 10px}
+.setsum .chip{flex:none}
 .slotgroup{margin:0 0 10px}
 .slotgroup h4{margin:0 0 6px;font-size:14px;color:var(--dim)}
 .files{display:grid;gap:6px}
@@ -344,6 +347,7 @@ salink.on('press', () =&gt; { n++; salink.overlay(n + ' presses'); if (n % 50 ==
 <script src="js/controller.js"></script>
 <script src="js/native/demo-rom.js"></script>
 <script src="js/external.js"></script>
+<script src="js/salinkos.js"></script>
 <script src="js/home.js"></script>
 <script src="js/offline.js"></script>
 </body>

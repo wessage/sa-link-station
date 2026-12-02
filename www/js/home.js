@@ -17,7 +17,13 @@ const badge = (c) => { const b = el('span', 'cbadge', c ? c.short : '?'); if (c)
 // ---------- which consoles can run here ----------
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 const externalOn = (c) => !!(c && c.external && S.external && S.external.native);
+// SA LINK OS: the emulation engine built into the Android app (js/salinkos.js)
+const osOn = (c) => !!(c && c.os && S.salinkos && S.salinkos.has(c));
+const osName = (c) => S.salinkos.name(c);
+// which emulator plays a game: SA LINK OS when it can, unless the game is set to open in another app
+const engineOf = (g) => { const c = consoleById(g.console); return osOn(c) && !(g.engine === 'external' && externalOn(c)) ? 'os' : externalOn(c) ? 'external' : 'web'; };
 function availability(c) {
+  if (osOn(c)) return { ok: true, os: true, why: 'Plays here', long: `${osName(c)} plays ${c.name} games right here in SA LINK STATION` };
   if (c.soon && externalOn(c)) return { ok: true, external: true, why: 'Plays in ' + c.external.app, long: `${c.name} games open in ${c.external.app}, a separate emulator app on your phone` };
   if (c.soon) return { ok: false, why: 'Setup only', long: `SA LINK STATION can’t run ${c.name} games. They need a native emulator app with direct access to the graphics chip, which doesn’t exist in the form this app uses. Your files stay here in case that changes` };
   if (BUILD.ejs) {
@@ -35,6 +41,8 @@ const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', buil
   about: 'The demo cartridge that comes with the console.', license: 'Free to share', size: Math.round(((window.NOVA_DEMO_ROM || '').length * 3) / 4) };
 let games = [], files = [], free = [], current = null, preview = null;
 async function load() {
+  // which SA LINK OS emulators this copy of the app has (Android)
+  if (S.salinkos) await Promise.race([S.salinkos.ready(), new Promise((r) => setTimeout(r, 3000))]);
   games = (await DB.all('games')) || [];
   files = ((await DB.all('files')) || []).filter((f) => f.console !== '_look');
   // games added to the short-lived separate MAME console move to Arcade, still on MAME 2003-Plus
@@ -53,7 +61,8 @@ const lastPlayed = (g) => { const s = stats.get(g.id); return (s && s.played) ||
 
 function play(id, resume) {
   const g = games.find((x) => x.id === id);
-  if (g && externalOn(consoleById(g.console))) { playExternal(g); return; }
+  if (g && engineOf(g) === 'os') { playOs(g, resume); return; }
+  if (g && engineOf(g) === 'external') { playExternal(g); return; }
   store.set('resume', resume ? id : '');
   store.set('play', id);
   location.href = 'play.html#' + id;
@@ -96,6 +105,48 @@ async function addExternal(c) {
   }
   refreshAll();
   if (list.length) toast(list.length === 1 ? `Added ${cleanTitle(list[0].name || 'game')}. It stays in your phone’s storage.` : `Added ${list.length} games`);
+}
+
+// ---------- games that play on SA LINK OS (Android) ----------
+async function playOs(g, resume) {
+  const c = consoleById(g.console), name = osName(c);
+  if (!g.uri) { // added as a copy inside the app, which the emulator can't open
+    info(`Add ${g.title} again`, `This copy is stored inside SA LINK STATION, where ${name} can’t open it. Remove it${g.size ? ` to free ${sizeText(g.size)}` : ''}, then tap Add games and pick the game from your phone’s storage. It stays there and plays from there.`,
+      [{ label: 'Remove this copy', go: true, on: async () => { await DB.del('games', g.id); games = games.filter((y) => y.id !== g.id); refreshAll(); toast('Removed ' + g.title); } }, { label: 'Not now' }]);
+    return;
+  }
+  // system files from Setup go into the emulator's system folder under the names it looks for
+  const bios = [], mine = files.filter((f) => f.console === c.id);
+  for (const f of mine) {
+    const path = c.os.bios && c.os.bios(f.name);
+    if (!path || !f.blob) continue;
+    const bf = (c.bios || []).find((x) => x.f.toLowerCase() === base(path));
+    if (bf && slotProblem(bf, f.size || 0)) continue; // a wrong file in the slot would stop the emulator
+    try { bios.push({ path, data: await S.salinkos.b64(f.blob) }); } catch (e) { /* skip unreadable file */ }
+  }
+  const options = (c.os.options || []).slice();
+  const needed = (c.bios || []).filter((b) => b.req && c.os.bios);
+  if (c.os.hle && needed.some((b) => !bios.some((x) => base(x.path) === b.f.toLowerCase()))) {
+    options.push(...c.os.hle);
+    toast(`Playing without ${needed.map((b) => b.f).join(', ')}. Add it under Setup if a game doesn’t start.`);
+  }
+  // the controller layout, sizes and button choices travel with the game
+  const prefs = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k.startsWith('salink:') && v && v.length < 65536) prefs[k] = v; } } catch (e) { /* none */ }
+  stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
+  let r;
+  try {
+    r = await S.salinkos.play({ uri: g.uri, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs) });
+  } catch (e) {
+    info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
+    return;
+  }
+  r = r || {};
+  const prev = stats.get(g.id) || {}, patch = { played: Date.now(), time: (prev.time || 0) + (r.playedMs || 0) };
+  if (r.saved) patch.auto = Date.now();
+  stats.update(g.id, patch);
+  if (r.thumb && String(r.thumb).startsWith('data:image/')) { try { await DB.put('saves', r.thumb, g.id + ':thumb'); } catch (e) { /* no picture */ } }
+  refreshAll();
 }
 
 async function thumbFor(id) { try { return await DB.get('saves', id + ':thumb'); } catch (e) { return null; } }
@@ -173,7 +224,7 @@ function renderGrid() {
   const list = S.shelfConsoles();
   for (const c of list) {
     const av = availability(c), n = gamesFor(c.id).length + freeFor(c.id).filter((f) => !inLibrary(f) || f.builtin).length;
-    const t = btn('cart' + (av.ok ? '' : ' off') + (c.soon ? ' soon' : ''), null, () => select(c.id, true));
+    const t = btn('cart' + (av.ok ? '' : ' off') + (c.soon && !av.ok ? ' soon' : ''), null, () => select(c.id, true));
     t.style.setProperty('--c', c.color);
     t.setAttribute('aria-current', String(!!current && current.id === c.id));
     const lab = el('span', 'lab');
@@ -203,7 +254,8 @@ function select(id, open) {
   const av = availability(c), notes = [];
   if (!av.ok) notes.push(av.long + (c.soon ? '.' : '. You can add games now and they’ll be ready there.'));
   if (av.external) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and ${c.external.app} opens them.`);
-  if (c.note) notes.push(c.note + '.');
+  if (av.os) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and play from there.${externalOn(c) ? ` To open a game in ${c.external.app} instead, change its Emulator.` : ''}`);
+  if (c.note && !av.os) notes.push(c.note + '.');
   $('#dWarn').hidden = !notes.length; $('#dWarn').textContent = notes.join(' ');
   const tok = (select.tok = (select.tok || 0) + 1);
   if (av.external) { // check the emulator app is there
@@ -216,7 +268,7 @@ function select(id, open) {
       b.style.marginTop = '8px'; $('#dWarn').append(document.createElement('br'), b);
     });
   }
-  $('#addFolderBtn').hidden = !!av.external;
+  $('#addFolderBtn').hidden = !!(av.external || av.os);
   $('#editLayout').href = 'play.html#edit-' + c.id;
   $('#hideConsole').textContent = c.extra ? 'Remove from shelf' : 'Hide from shelf';
   renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
@@ -242,7 +294,7 @@ function renderGames() {
   const box = $('#games'); box.textContent = '';
   const list = gamesFor(current.id), av = availability(current);
   if (!list.length) {
-    box.append(el('div', 'empty', current.soon
+    box.append(el('div', 'empty', osOn(current) ? `None yet. Tap Add games and pick ${current.name} games from your phone’s storage.` : current.soon
       ? `None yet. Add ${current.name} games now and they’ll be ready when support arrives.`
       : `None yet. Tap Add games and pick ${current.name} game files, or add a whole folder.`));
     return;
@@ -259,7 +311,9 @@ function gameRow(g, av) {
   const row = el('div', 'game'), th = el('div', 'th'), info = el('div');
   thumbFor(g.id).then((t) => { if (typeof t === 'string' && t.startsWith('data:image/')) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
   const meta = [g.freeId ? kindOf(g) : sizeText(g.size || 0)];
-  if (externalOn(consoleById(g.console))) meta.push(g.uri ? `on your phone, opens in ${consoleById(g.console).external.app}` : 'stored inside this app: add it again to play');
+  const eng = engineOf(g);
+  if (eng === 'os') meta.push(g.uri ? 'on your phone' : 'stored inside this app: add it again to play');
+  else if (eng === 'external') meta.push(g.uri ? `on your phone, opens in ${consoleById(g.console).external.app}` : 'stored inside this app: add it again to play');
   const pt = progressText(g.id); if (pt) meta.push(pt);
   if (s.auto) meta.push('progress saved');
   const t = el('div', 't', g.title);
@@ -278,12 +332,26 @@ function gameRow(g, av) {
     });
     info.append(lab);
   }
+  if (c && osOn(c) && externalOn(c)) { // GameCube and Wii: SA LINK OS or the Dolphin app
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Emulator'), sel);
+    for (const [v, n] of [['os', osName(c)], ['external', c.external.app + ' app']]) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = g.engine === 'external' ? 'external' : 'os';
+    sel.addEventListener('change', async () => {
+      g.engine = sel.value === 'external' ? 'external' : undefined;
+      await DB.put('games', g);
+      toast(`${g.title} will play on ${sel.options[sel.selectedIndex].text}`);
+      renderGames();
+    });
+    info.append(lab);
+  }
   const acts = el('div', 'acts');
-  acts.append(playButton(g.id, !!s.auto, av));
-  if (s.auto && av.ok) acts.append(btn('ghost', 'Restart', () => play(g.id, false)));
+  acts.append(playButton(g.id, !!s.auto && eng !== 'external', av));
+  if (s.auto && av.ok && eng !== 'external') acts.append(btn('ghost', 'Restart', () => play(g.id, false)));
   const rm = btn('rm', '✕', async () => {
     if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = 'Remove'; setTimeout(() => { rm.classList.remove('armed'); rm.textContent = '✕'; }, 2500); return; }
     await DB.del('games', g.id); games = games.filter((x) => x.id !== g.id); stats.remove(g.id);
+    if (S.salinkos && S.salinkos.native) S.salinkos.forget(g.id);
     refreshAll(); toast('Removed ' + g.title);
   });
   rm.setAttribute('aria-label', 'Remove ' + g.title);
@@ -311,7 +379,12 @@ function renderFiles() {
   const mine = files.filter((f) => f.console === current.id), slots = current.bios || [];
   const good = (bf) => slotFiles(mine, bf).filter((f) => !slotProblem(bf, f.size || 0));
   const missing = slots.filter((b) => b.req && !good(b).length), have = slots.filter((b) => good(b).length).length;
-  if (externalOn(current)) sum.append(el('span', 'chip ok', 'In ' + current.external.app), el('span', null, `${current.external.app} keeps its own ${current.id === 'switch' ? 'keys and firmware' : 'system files'}: set them up in ${current.external.app} once. The files here aren’t used.`));
+  if (osOn(current)) {
+    const need = missing.filter(() => !current.os.hle);
+    if (need.length) sum.append(el('span', 'chip need', 'Missing'), el('span', null, `Still needed: ${need.map((m) => m.f).join(', ')}`));
+    else if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
+    else sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${have} of ${slots.length} system files added. ${osName(current)} ${have < slots.length ? 'plays most games without the rest' : 'uses them'}.`));
+  } else if (externalOn(current)) sum.append(el('span', 'chip ok', 'In ' + current.external.app), el('span', null, `${current.external.app} keeps its own ${current.id === 'switch' ? 'keys and firmware' : 'system files'}: set them up in ${current.external.app} once. The files here aren’t used.`));
   else if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
   else if (current.soon) sum.append(el('span', 'chip soon', 'Setup only'), el('span', null, `${have} of ${slots.length} system files added. They’ll be used when ${current.name} games can play here.`));
   else if (missing.length) sum.append(el('span', 'chip need', 'Missing'), el('span', null, `Still needed: ${missing.map((m) => m.f).join(', ')}`));
@@ -461,7 +534,7 @@ async function addGames(list, fromFolder, c = current) {
   else if (fromFolder) toast(`No ${c.name} games in that folder. It takes ${c.ext.map((x) => '.' + x).join(', ')} files.`);
 }
 $('#addBtn').addEventListener('click', () => {
-  if (externalOn(current)) { addExternal(current); return; } // the game stays in the phone's storage
+  if (osOn(current) || externalOn(current)) { addExternal(current); return; } // the game stays in the phone's storage
   const i = $('#file'); i.value = '';
   // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
   i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';

@@ -1,0 +1,60 @@
+# Wires SA LINK OS into the Android project (see scripts/setup-salinkos.sh):
+#   app/build.gradle  builds android-src/salinkos/cpp with CMake, for 64-bit and 32-bit ARM and x86_64
+#                     (the emulator cores are 64-bit ARM only; other phones get the app without them),
+#                     and packs native libraries compressed so the download stays smaller
+#   AndroidManifest   the game screen (SaLinkOsActivity) in its own ":os" process
+import os, re, sys
+
+app = sys.argv[1]
+sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or ''
+
+def newest(folder, prefer=None):
+    try:
+        vs = sorted(os.listdir(folder), key=lambda v: [int(x) if x.isdigit() else 0 for x in re.split(r'[.-]', v)])
+    except OSError:
+        return None
+    if prefer and prefer in vs:
+        return prefer
+    return vs[-1] if vs else None
+
+ndk = newest(os.path.join(sdk, 'ndk')) if sdk else None
+cmake = newest(os.path.join(sdk, 'cmake'), '3.22.1') if sdk else None
+
+gradle = os.path.join(app, 'build.gradle')
+g = open(gradle, encoding='utf-8').read()
+if 'externalNativeBuild' not in g:
+    block = '\n    // SA LINK OS (android-src/salinkos)\n'
+    if ndk:
+        block += f'    ndkVersion "{ndk}"\n'
+    block += '    externalNativeBuild {\n        cmake {\n            path "src/main/cpp/CMakeLists.txt"\n'
+    if cmake:
+        block += f'            version "{cmake}"\n'
+    block += '        }\n    }\n'
+    block += '    packagingOptions {\n        jniLibs {\n            useLegacyPackaging true\n        }\n    }\n'
+    g, n = re.subn(r'(^android\s*\{[^\n]*\n)', lambda m: m.group(1) + block, g, count=1, flags=re.M)
+    if not n:
+        sys.exit('build.gradle: no android { block')
+    g, n = re.subn(r'(defaultConfig\s*\{[^\n]*\n)', lambda m: m.group(1) + "        ndk {\n            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'\n        }\n", g, count=1)
+    if not n:
+        sys.exit('build.gradle: no defaultConfig { block')
+    open(gradle, 'w', encoding='utf-8').write(g)
+print(f'build.gradle: CMake {cmake or "default"}, NDK {ndk or "default"}')
+
+manifest = os.path.join(app, 'src', 'main', 'AndroidManifest.xml')
+m = open(manifest, encoding='utf-8').read()
+if 'SaLinkOsActivity' not in m:
+    activity = '''
+        <!-- SA LINK OS: games play here, in a process of their own -->
+        <activity
+            android:name=".SaLinkOsActivity"
+            android:process=":os"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:hardwareAccelerated="true" />
+'''
+    m, n = re.subn(r'(\s*</application>)', lambda x: activity + x.group(1), m, count=1)
+    if not n:
+        sys.exit('AndroidManifest.xml: no </application>')
+    open(manifest, 'w', encoding='utf-8').write(m)
+print('manifest: SaLinkOsActivity in process :os')

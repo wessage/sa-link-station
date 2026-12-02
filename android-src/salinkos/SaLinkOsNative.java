@@ -1,0 +1,31 @@
+package com.wessage.salinkstation;
+
+// The SA LINK OS engine (android-src/salinkos/cpp/salinkos.c). Everything except input, pause, fast
+// forward and audio must be called on the GL render thread.
+final class SaLinkOsNative {
+    static { System.loadLibrary("salinkos"); }
+    private SaLinkOsNative() {}
+
+    static native void nativeLogFile(String path);
+    /** Loads the emulator and the game. Returns null when it's running, otherwise a message for the player. */
+    static native String nativeLoad(String core, String game, String systemDir, String saveDir, String sramPath, String[] options);
+    static native void nativeContextReset();
+    static native void nativeSurface(int width, int height);
+    static native void nativeRect(float x, float y, float width, float height);
+    static native void nativeFrame(long nanos);
+    static native void nativeInput(int port, int id, int value);
+    static native void nativePause(boolean paused);
+    static native void nativeFast(boolean fast);
+    static native void nativeReset();
+    static native double nativeSampleRate();
+    static native float nativeAspect();
+    static native boolean nativeShutdown();
+    static native int nativeAudio(short[] out);
+    static native boolean nativeSaveState(String path);
+    static native boolean nativeLoadState(String path);
+    static native String nativeOptions();
+    static native void nativeSetOption(String key, String value);
+    static native boolean nativeViewport(int[] out);
+    static native String nativeMessage();
+    static native void nativeUnload();
+}

@@ -22,11 +22,11 @@ NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis
 
 Several consoles have more than one emulator (NES, N64, DS, PlayStation, Master System, Genesis, Sega CD and arcade). A game that won't start on one moves to the next by itself, and you can pick one per game under Your games. **Display** (while playing) has filters such as CRT and scanlines, rotation, and each emulator's own graphics settings like internal resolution. Computers get an on-screen keyboard (**Keys**).
 
-PSP runs in the Windows app only for now, because its emulator needs multi-threading that Android's web view doesn't allow.
+**SA LINK OS** is the emulation engine built into the Android app (`android-src/salinkos`). It plays **GameCube, Wii, PSP and Dreamcast** right inside SA LINK STATION, on 64-bit phones: SA LINK OS GameCube and SA LINK OS Wii (Dolphin), SA LINK OS PSP (PPSSPP) and SA LINK OS Dreamcast (Flycast). Add games from your phone's storage; they stay there and play from there. The menu while playing (Menu, or Back) has save states, fast forward, each emulator's settings and its log. A GameCube IPL.bin or Dreamcast dc_boot.bin from Setup is used when you've added one; games run without them. On Windows and the web, PSP plays in the Windows app.
 
-**Switch, GameCube and Wii on Android** open in emulator apps installed on the phone: Switch games in Citron (Eden, Sudachi and yuzu work too), GameCube and Wii games in Dolphin. Add the game from your phone's storage; it stays there, and SA LINK STATION hands it to the emulator when you tap Play (`android-src/ExternalPlayPlugin.java`). Keys and firmware are set up inside the emulator app.
+**Switch on Android** opens in an emulator app installed on the phone: Citron (Eden, Sudachi and yuzu work too). GameCube and Wii games can also open in the Dolphin app: pick it under Emulator for that game. Add the game from your phone's storage; it stays there, and SA LINK STATION hands it to the emulator when you tap Play (`android-src/ExternalPlayPlugin.java`). Keys and firmware are set up inside the emulator app.
 
-**Add console** on the shelf also lists GameCube, Wii, Wii U, Switch, PlayStation 2, PlayStation 3, Dreamcast, 3DS and Xbox. They can't run games yet: you can add them, import games, BIOS, firmware and keys, and they're ready for when an emulator is wired in (see `EXTRA` in `www/js/consoles.js`). Any console can be hidden from the shelf.
+**Add console** on the shelf also lists GameCube, Wii, Wii U, Switch, PlayStation 2, PlayStation 3, Dreamcast, 3DS and Xbox. GameCube, Wii and Dreamcast play on SA LINK OS in the Android app. The others can't run games yet: you can add them, import games, BIOS, firmware and keys, and they're ready for when an emulator is wired in (see `EXTRA` in `www/js/consoles.js`). Any console can be hidden from the shelf.
 
 ## Games and system files
 
@@ -54,6 +54,7 @@ USB and Bluetooth controllers are detected automatically (the touch buttons hide
 - Emulation comes from [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPL-3.0), which runs the RetroArch cores in WebAssembly. `scripts/fetch-emulatorjs.sh` downloads it during the build; it isn't stored in this repo.
 - The web version also has a built-in Genesis engine (`www/js/native`) so it can play without EmulatorJS.
 - Android uses [Capacitor](https://capacitorjs.com/); Windows uses [Electron](https://www.electronjs.org/).
+- SA LINK OS (`android-src/salinkos`) is a small [libretro](https://www.libretro.com/) frontend written for this app: it loads an emulator core, draws with OpenGL ES, plays sound through AudioTrack and takes input from the touch controller (`www/os.html`) and physical controllers. Games run in a process of their own. `scripts/setup-salinkos.sh` downloads the prebuilt Dolphin, PPSSPP and Flycast cores (open source, GPL) for 64-bit ARM, with their system files, from the libretro buildbot during the build. The `ci-android` branch has the Android build report.
 - The `ci-status` branch holds screenshots from the latest automated test.
 
 ## License notes

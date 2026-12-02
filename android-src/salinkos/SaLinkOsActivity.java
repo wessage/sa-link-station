@@ -1,0 +1,635 @@
+package com.wessage.salinkstation;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.net.Uri;
+import android.opengl.GLES30;
+import android.opengl.GLSurfaceView;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.os.SystemClock;
+import android.system.Os;
+import android.util.Base64;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * SA LINK OS — plays a game on the emulation engine built into SA LINK STATION (salinkos.c).
+ *
+ * Runs in its own process (":os" in the manifest) so the emulator gets the whole process to itself and
+ * starts fresh every time; the process ends when the player leaves. The game draws into a GLSurfaceView
+ * and the touch controller and menu are a see-through web page (www/os.html) laid over it.
+ * The game file stays in the phone's storage: it's opened through the link SA LINK STATION keeps to it.
+ */
+public class SaLinkOsActivity extends Activity {
+    static final String TAG = "SALINKOS";
+    static final String HOST = "https://wessage.github.io/";
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
+    private WebView web;
+    private GLSurfaceView gl;
+    private ParcelFileDescriptor pfd;
+    private File osDir, sysDir, saveDir, stateDir, gameLink;
+    private String consoleId, title, gameId, engine, coreLib, uriText, fileName, prefsJson, sramPath;
+    private String[] sysZips, defaultOptions;
+    private boolean resume;
+    private SharedPreferences optStore;
+
+    private volatile boolean loaded, failed, exiting, finished, pageReady;
+    private volatile String status = "Starting", error = null, optionsText = "";
+    private boolean firstSurface = true, resumePending, savedOnExit;
+    private int frames;
+    private long runStart, runAcc;
+    private int surfW, surfH;
+    private final float[] rect = new float[4];
+    private boolean touchPaused, menuPaused, bgPaused;
+    private String thumbOnExit;
+
+    private AudioTrack track;
+    private Thread audioThread;
+    private volatile boolean audioOn;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try { WebView.setDataDirectorySuffix("os"); } catch (Exception e) { Log.w(TAG, "web data folder", e); }
+        }
+        super.onCreate(saved);
+        Intent it = getIntent();
+        consoleId = it.getStringExtra("console");
+        title = it.getStringExtra("title");
+        gameId = it.getStringExtra("gameId");
+        engine = it.getStringExtra("engine");
+        coreLib = it.getStringExtra("core");
+        uriText = it.getStringExtra("uri");
+        fileName = it.getStringExtra("name");
+        prefsJson = it.getStringExtra("prefs");
+        sysZips = it.getStringArrayExtra("sys");
+        defaultOptions = it.getStringArrayExtra("options");
+        resume = it.getBooleanExtra("resume", false);
+        optStore = getSharedPreferences("salinkos-options-" + consoleId, MODE_PRIVATE);
+
+        osDir = new File(getFilesDir(), "os");
+        sysDir = new File(osDir, "system");
+        saveDir = new File(osDir, "saves");
+        stateDir = new File(osDir, "states");
+        sysDir.mkdirs(); saveDir.mkdirs(); stateDir.mkdirs();
+        sramPath = new File(saveDir, safe(gameId) + ".srm").getPath();
+        SaLinkOsNative.nativeLogFile(new File(osDir, "last.log").getPath());
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        setContentView(root);
+        immersive();
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                return serve(req.getUrl());
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) { return true; }
+        });
+        web.addJavascriptInterface(new Bridge(), "SaLinkOs");
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        web.loadUrl(HOST + "os.html");
+
+        new Thread(this::prepare, "salinkos-prepare").start();
+    }
+
+    // ---------- getting ready: system files, the game file ----------
+    private void prepare() {
+        try {
+            int version = 0;
+            try {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                version = pi.versionCode;
+            } catch (Exception e) { /* keep 0 */ }
+            if (sysZips != null) for (String zip : sysZips) {
+                File mark = new File(sysDir, "." + zip + "." + version);
+                if (mark.exists()) continue;
+                setStatus("Setting up " + engine + " (first time only)");
+                unzip(getAssets(), "os/" + zip, sysDir);
+                mark.createNewFile();
+            }
+            setStatus("Opening " + title);
+            pfd = getContentResolver().openFileDescriptor(Uri.parse(uriText), "r");
+            if (pfd == null) throw new Exception("open");
+            String ext = "bin";
+            if (fileName != null && fileName.lastIndexOf('.') > 0) ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
+            gameLink = new File(getCacheDir(), "game." + ext);
+            gameLink.delete();
+            // emulators pick how to read a game from its file name, so it gets a name with the right ending
+            // that points at the already-open file
+            Os.symlink("/proc/self/fd/" + pfd.getFd(), gameLink.getPath());
+        } catch (SecurityException e) {
+            fail("SA LINK STATION lost permission to read this game. Go back, remove it and add it again.");
+            return;
+        } catch (Exception e) {
+            Log.e(TAG, "prepare", e);
+            fail(error != null ? error : "Couldn’t open " + title + ". It may have been moved or deleted from your phone’s storage. Go back, remove it and add it again.");
+            return;
+        }
+        ui.post(this::startGl);
+    }
+
+    private static void unzip(AssetManager am, String asset, File dest) throws Exception {
+        String top = dest.getCanonicalPath() + File.separator;
+        byte[] buf = new byte[65536];
+        try (InputStream in = am.open(asset); ZipInputStream zin = new ZipInputStream(in)) {
+            ZipEntry e;
+            while ((e = zin.getNextEntry()) != null) {
+                File out = new File(dest, e.getName());
+                if (!out.getCanonicalPath().startsWith(top)) continue; // stays inside the system folder
+                if (e.isDirectory()) { out.mkdirs(); continue; }
+                out.getParentFile().mkdirs();
+                try (OutputStream os = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = zin.read(buf)) > 0) os.write(buf, 0, n);
+                }
+            }
+        }
+    }
+
+    // ---------- the game ----------
+    private void startGl() {
+        if (isFinishing()) return;
+        gl = new GLSurfaceView(this);
+        gl.setEGLContextClientVersion(3);
+        gl.setPreserveEGLContextOnPause(true);
+        gl.setRenderer(new Renderer());
+        gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        root.addView(gl, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private String[] options() {
+        Map<String, String> m = new HashMap<>();
+        if (defaultOptions != null) for (String kv : defaultOptions) { int eq = kv.indexOf('='); if (eq > 0) m.put(kv.substring(0, eq), kv.substring(eq + 1)); }
+        for (Map.Entry<String, ?> e : optStore.getAll().entrySet()) m.put(e.getKey(), String.valueOf(e.getValue()));
+        String[] out = new String[m.size()];
+        int i = 0;
+        for (Map.Entry<String, String> e : m.entrySet()) out[i++] = e.getKey() + "=" + e.getValue();
+        return out;
+    }
+
+    private File stateFile(String slot) { return new File(stateDir, safe(gameId) + "." + slot + ".state"); }
+    private static String safe(String s) { return s == null ? "game" : s.replaceAll("[^A-Za-z0-9_-]", "_"); }
+
+    private class Renderer implements GLSurfaceView.Renderer {
+        private int warmup;
+        @Override
+        public void onSurfaceCreated(GL10 unused, EGLConfig config) {
+            if (!firstSurface) { if (loaded) SaLinkOsNative.nativeContextReset(); return; }
+            firstSurface = false;
+            warmup = 3; // loading takes a while: draw a couple of frames first so the screen never waits on it
+        }
+        private void load() {
+            setStatus("Starting " + engine);
+            String err;
+            try {
+                err = SaLinkOsNative.nativeLoad(coreLib, gameLink.getPath(), sysDir.getPath(), saveDir.getPath(), sramPath, options());
+            } catch (Throwable t) {
+                Log.e(TAG, "load", t);
+                err = "The emulator couldn’t start: " + t;
+            }
+            if (err != null) { fail(err); return; }
+            loaded = true;
+            optionsText = SaLinkOsNative.nativeOptions();
+            resumePending = resume && stateFile("auto").exists();
+            startAudio();
+            clockOn();
+            setStatus(null);
+            event("{\"type\":\"ready\",\"aspect\":" + SaLinkOsNative.nativeAspect() + "}");
+        }
+        @Override
+        public void onSurfaceChanged(GL10 unused, int w, int h) {
+            surfW = w; surfH = h;
+            SaLinkOsNative.nativeSurface(w, h);
+            applyRect();
+        }
+        @Override
+        public void onDrawFrame(GL10 unused) {
+            if (!loaded) {
+                GLES30.glClearColor(0, 0, 0, 1); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+                if (warmup > 0 && --warmup == 0 && !failed && !exiting) load();
+                return;
+            }
+            SaLinkOsNative.nativeFrame(System.nanoTime());
+            frames++;
+            if (resumePending && frames > 30) { // the emulator settles for a moment before a saved state goes back in
+                resumePending = false;
+                boolean ok = SaLinkOsNative.nativeLoadState(stateFile("auto").getPath());
+                toast(ok ? "Picked up where you left off" : "Couldn’t load your saved progress, so the game started fresh");
+            }
+            if (frames % 30 == 0) {
+                String m = SaLinkOsNative.nativeMessage();
+                if (m != null && !m.isEmpty()) toast(m);
+                if (SaLinkOsNative.nativeShutdown()) ui.post(() -> quit(false));
+            }
+        }
+    }
+
+    private void applyRect() {
+        if (surfH == 0) return;
+        // the page measures from the top; OpenGL from the bottom
+        SaLinkOsNative.nativeRect(rect[0], surfH - rect[1] - rect[3], rect[2], rect[3]);
+    }
+
+    // ---------- sound ----------
+    private void startAudio() {
+        int rate = (int) Math.round(SaLinkOsNative.nativeSampleRate());
+        if (rate < 8000 || rate > 192000) rate = 48000;
+        int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+        try {
+            AudioTrack.Builder b = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(Math.max(min * 2, rate / 15 * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+            track = b.build();
+            track.play();
+        } catch (Exception e) {
+            Log.e(TAG, "audio", e);
+            return;
+        }
+        audioOn = true;
+        audioThread = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            short[] buf = new short[4096];
+            while (audioOn) {
+                int n = SaLinkOsNative.nativeAudio(buf);
+                if (n > 0) track.write(buf, 0, n);
+                else SystemClock.sleep(3);
+            }
+        }, "salinkos-audio");
+        audioThread.start();
+    }
+    private void stopAudio() {
+        audioOn = false;
+        try { if (audioThread != null) audioThread.join(500); } catch (InterruptedException e) { /* leaving */ }
+        try { if (track != null) { track.stop(); track.release(); } } catch (Exception e) { /* leaving */ }
+        track = null;
+    }
+
+    // ---------- pause, play time ----------
+    private void clockOn() { if (runStart == 0 && loaded) runStart = SystemClock.elapsedRealtime(); }
+    private void clockOff() { if (runStart != 0) { runAcc += SystemClock.elapsedRealtime() - runStart; runStart = 0; } }
+    private void updatePause() {
+        boolean p = touchPaused || menuPaused || bgPaused;
+        SaLinkOsNative.nativePause(p);
+        if (p) clockOff(); else clockOn();
+        try { if (track != null) { if (p) track.pause(); else track.play(); } } catch (Exception e) { /* ignore */ }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        bgPaused = true;
+        if (loaded) updatePause();
+        if (gl != null) gl.onPause();
+    }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        immersive();
+        if (gl != null) gl.onResume();
+        bgPaused = false;
+        if (loaded) updatePause();
+    }
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) immersive();
+    }
+    @SuppressWarnings("deprecation")
+    private void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    // ---------- leaving ----------
+    @Override
+    public void onBackPressed() {
+        if (!loaded || failed) { quit(false); return; }
+        if (pageReady) event("{\"type\":\"back\"}"); else quit(true);
+    }
+
+    private void quit(boolean save) {
+        if (exiting) return;
+        exiting = true;
+        clockOff();
+        if (loaded && gl != null) {
+            setStatus(save ? "Saving your progress" : "Closing");
+            gl.queueEvent(() -> {
+                try {
+                    if (save) {
+                        SaLinkOsNative.nativePause(true);
+                        savedOnExit = SaLinkOsNative.nativeSaveState(stateFile("auto").getPath());
+                        SaLinkOsNative.nativeFrame(System.nanoTime()); // draws the last picture again for the snapshot
+                        thumbOnExit = snapshot();
+                    }
+                    SaLinkOsNative.nativeUnload();
+                } catch (Throwable t) { Log.e(TAG, "quit", t); }
+                ui.post(this::finishWithResult);
+            });
+            ui.postDelayed(this::finishWithResult, 8000); // the emulator didn't close in time: leave anyway
+        } else finishWithResult();
+    }
+
+    private void finishWithResult() {
+        if (finished) return;
+        finished = true;
+        Intent data = new Intent();
+        data.putExtra("playedMs", runAcc);
+        data.putExtra("saved", savedOnExit);
+        if (thumbOnExit != null) data.putExtra("thumb", thumbOnExit);
+        if (error != null) data.putExtra("error", error);
+        setResult(RESULT_OK, data);
+        finish();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        stopAudio();
+        try { if (pfd != null) pfd.close(); } catch (Exception e) { /* leaving */ }
+        if (gameLink != null) gameLink.delete();
+        // a fresh process every time: emulators don't expect to be started twice
+        if (isFinishing()) Process.killProcess(Process.myPid());
+    }
+
+    /** A small picture of the game for Continue playing. Runs on the GL thread. */
+    private String snapshot() {
+        try {
+            int[] v = new int[4];
+            if (!SaLinkOsNative.nativeViewport(v)) return null;
+            int w = v[2], h = v[3];
+            ByteBuffer px = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+            GLES30.glReadPixels(v[0], v[1], w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px);
+            Bitmap full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            px.rewind();
+            full.copyPixelsFromBuffer(px);
+            float s = 360f / Math.max(w, h);
+            Matrix m = new Matrix();
+            m.postScale(s, -s); // OpenGL rows are upside down
+            Bitmap small = Bitmap.createBitmap(full, 0, 0, w, h, m, true);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            small.compress(Bitmap.CompressFormat.JPEG, 72, out);
+            full.recycle(); small.recycle();
+            return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable t) {
+            Log.e(TAG, "snapshot", t);
+            return null;
+        }
+    }
+
+    // ---------- physical controllers ----------
+    private static final Map<Integer, Integer> KEYS = new HashMap<>();
+    static {
+        // by position, the way RetroArch maps them: the bottom face button is RetroPad B
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_A, 0); KEYS.put(KeyEvent.KEYCODE_BUTTON_B, 8);
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_X, 1); KEYS.put(KeyEvent.KEYCODE_BUTTON_Y, 9);
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_L1, 10); KEYS.put(KeyEvent.KEYCODE_BUTTON_R1, 11);
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_L2, 12); KEYS.put(KeyEvent.KEYCODE_BUTTON_R2, 13);
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_THUMBL, 14); KEYS.put(KeyEvent.KEYCODE_BUTTON_THUMBR, 15);
+        KEYS.put(KeyEvent.KEYCODE_BUTTON_SELECT, 2); KEYS.put(KeyEvent.KEYCODE_BUTTON_START, 3);
+        KEYS.put(KeyEvent.KEYCODE_DPAD_UP, 4); KEYS.put(KeyEvent.KEYCODE_DPAD_DOWN, 5);
+        KEYS.put(KeyEvent.KEYCODE_DPAD_LEFT, 6); KEYS.put(KeyEvent.KEYCODE_DPAD_RIGHT, 7);
+    }
+    private boolean padSeen;
+    private void padUsed() { if (!padSeen) { padSeen = true; event("{\"type\":\"pad\"}"); } }
+    private static boolean fromPad(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        Integer id = KEYS.get(e.getKeyCode());
+        if (id != null && fromPad(e.getSource()) && loaded) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { SaLinkOsNative.nativeInput(0, id, 1); padUsed(); }
+            else if (e.getAction() == KeyEvent.ACTION_UP) SaLinkOsNative.nativeInput(0, id, 0);
+            return true;
+        }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE && e.getAction() == KeyEvent.ACTION_UP && pageReady) { event("{\"type\":\"back\"}"); return true; }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private final int[] axisState = new int[24];
+    private void axis(int id, int v) { if (axisState[id] != v) { axisState[id] = v; SaLinkOsNative.nativeInput(0, id, v); } }
+    private void stick(int base, float x, float y) {
+        float dz = 0.15f;
+        float ax = Math.abs(x) < dz ? 0 : x, ay = Math.abs(y) < dz ? 0 : y;
+        axis(base, ax > 0 ? (int) (ax * 32767) : 0); axis(base + 1, ax < 0 ? (int) (-ax * 32767) : 0);
+        axis(base + 2, ay > 0 ? (int) (ay * 32767) : 0); axis(base + 3, ay < 0 ? (int) (-ay * 32767) : 0);
+    }
+    private boolean hatDown(int id, boolean on) { int v = on ? 1 : 0; if (axisState[id] != v) { axisState[id] = v; SaLinkOsNative.nativeInput(0, id, v); return true; } return false; }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.getAction() == MotionEvent.ACTION_MOVE && loaded) {
+            stick(16, e.getAxisValue(MotionEvent.AXIS_X), e.getAxisValue(MotionEvent.AXIS_Y));
+            stick(20, e.getAxisValue(MotionEvent.AXIS_Z), e.getAxisValue(MotionEvent.AXIS_RZ));
+            float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            boolean moved = hatDown(4, hy < -0.5f) | hatDown(5, hy > 0.5f) | hatDown(6, hx < -0.5f) | hatDown(7, hx > 0.5f);
+            float lt = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS));
+            moved |= hatDown(12, lt > 0.4f) | hatDown(13, rt > 0.4f);
+            if (moved || Math.abs(e.getAxisValue(MotionEvent.AXIS_X)) > 0.5f || Math.abs(e.getAxisValue(MotionEvent.AXIS_Y)) > 0.5f) padUsed();
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
+
+    // ---------- the overlay page ----------
+    private void setStatus(String s) {
+        status = s;
+        event("{\"type\":\"status\",\"text\":" + (s == null ? "null" : JSONObject.quote(s)) + "}");
+    }
+    private void fail(String msg) {
+        failed = true;
+        error = msg;
+        Log.e(TAG, "failed: " + msg);
+        event("{\"type\":\"error\",\"text\":" + JSONObject.quote(msg) + "}");
+    }
+    private void toast(String s) { event("{\"type\":\"toast\",\"text\":" + JSONObject.quote(s) + "}"); }
+    private void event(String json) {
+        ui.post(() -> {
+            if (web != null) web.evaluateJavascript("window.osEvent&&osEvent(" + json + ")", null);
+        });
+    }
+
+    private WebResourceResponse serve(Uri u) {
+        if (u == null || !"wessage.github.io".equals(u.getHost())) return null;
+        String p = u.getPath() == null ? "/" : u.getPath();
+        if (p.startsWith("/sa-link-station/")) p = p.substring("/sa-link-station".length());
+        if (p.endsWith("/")) p += "index.html";
+        if (p.contains("..")) return notFound();
+        try {
+            InputStream in = getAssets().open("public" + p);
+            WebResourceResponse r = new WebResourceResponse(mime(p), mime(p).startsWith("text/") || p.endsWith(".js") ? "UTF-8" : null, in);
+            Map<String, String> h = new HashMap<>();
+            h.put("Cache-Control", "no-cache");
+            h.put("Access-Control-Allow-Origin", "*");
+            r.setResponseHeaders(h);
+            return r;
+        } catch (Exception e) {
+            return notFound();
+        }
+    }
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+    }
+    private static String mime(String p) {
+        String l = p.toLowerCase();
+        if (l.endsWith(".html")) return "text/html";
+        if (l.endsWith(".js") || l.endsWith(".mjs")) return "text/javascript";
+        if (l.endsWith(".css")) return "text/css";
+        if (l.endsWith(".json") || l.endsWith(".webmanifest")) return "application/json";
+        if (l.endsWith(".svg")) return "image/svg+xml";
+        if (l.endsWith(".png")) return "image/png";
+        if (l.endsWith(".jpg") || l.endsWith(".jpeg")) return "image/jpeg";
+        if (l.endsWith(".woff2")) return "font/woff2";
+        if (l.endsWith(".woff")) return "font/woff";
+        if (l.endsWith(".wasm")) return "application/wasm";
+        return "application/octet-stream";
+    }
+
+    private static String tail(File f, int max) {
+        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+            long len = r.length(), from = Math.max(0, len - max);
+            byte[] b = new byte[(int) (len - from)];
+            r.seek(from);
+            r.readFully(b);
+            return new String(b, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** What the overlay page (www/js/os.js) can call. Runs on a WebView thread. */
+    private class Bridge {
+        @JavascriptInterface
+        public String info() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("console", consoleId); o.put("title", title); o.put("gameId", gameId); o.put("engine", engine);
+                o.put("loaded", loaded); o.put("failed", failed); o.put("status", status); o.put("error", error);
+                o.put("aspect", loaded ? SaLinkOsNative.nativeAspect() : 0);
+                o.put("hasAuto", stateFile("auto").exists());
+                JSONArray slots = new JSONArray();
+                for (int n = 1; n <= 4; n++) { File f = stateFile(String.valueOf(n)); slots.put(f.exists() ? f.lastModified() : 0); }
+                o.put("slots", slots);
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+        @JavascriptInterface public String prefs() { return prefsJson == null ? "{}" : prefsJson; }
+        @JavascriptInterface public void ready() { pageReady = true; }
+        @JavascriptInterface public void input(int id, int value) { if (loaded && !exiting) SaLinkOsNative.nativeInput(0, id, value); }
+        @JavascriptInterface
+        public void rect(float x, float y, float w, float h) {
+            rect[0] = x; rect[1] = y; rect[2] = w; rect[3] = h;
+            applyRect();
+        }
+        @JavascriptInterface public String options() { return optionsText; }
+        @JavascriptInterface
+        public void setOption(String key, String value) {
+            if (!loaded || gl == null) return;
+            optStore.edit().putString(key, value).apply();
+            gl.queueEvent(() -> { SaLinkOsNative.nativeSetOption(key, value); optionsText = SaLinkOsNative.nativeOptions(); });
+        }
+        @JavascriptInterface public String log() { return tail(new File(osDir, "last.log"), 24000); }
+        @JavascriptInterface
+        public void action(String a) {
+            ui.post(() -> act(a));
+        }
+    }
+
+    private void act(String a) {
+        if (a == null) return;
+        switch (a) {
+            case "quit": quit(true); return;
+            case "quit-nosave": quit(false); return;
+            case "menu-open": menuPaused = true; if (loaded) updatePause(); return;
+            case "menu-close": menuPaused = false; if (loaded) updatePause(); return;
+            case "pause": touchPaused = true; if (loaded) updatePause(); return;
+            case "resume": touchPaused = false; if (loaded) updatePause(); return;
+            case "fast": SaLinkOsNative.nativeFast(true); return;
+            case "normal": SaLinkOsNative.nativeFast(false); return;
+            default: break;
+        }
+        if (!loaded || gl == null || exiting) return;
+        if (a.equals("reset")) { gl.queueEvent(SaLinkOsNative::nativeReset); toast("Restarted"); return; }
+        if (a.startsWith("save:") || a.startsWith("load:")) {
+            String slot = a.substring(5);
+            boolean save = a.startsWith("save:");
+            File f = stateFile(slot);
+            gl.queueEvent(() -> {
+                boolean ok = save ? SaLinkOsNative.nativeSaveState(f.getPath()) : f.exists() && SaLinkOsNative.nativeLoadState(f.getPath());
+                String what = slot.equals("auto") ? "your progress" : "slot " + slot;
+                toast(ok ? (save ? "Saved to " + what : "Loaded " + what) : (save ? "Couldn’t save to " + what : "Couldn’t load " + what));
+                event("{\"type\":\"slots\"}");
+            });
+        }
+    }
+}

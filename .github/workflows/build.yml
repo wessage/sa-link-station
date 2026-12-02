@@ -17,7 +17,7 @@ env:
   EJS_VERSION: 4.2.3
   # Raise when the Android shell changes (capacitor.config.json, android-src/). Phones then get a
   # "needs a new app install" prompt instead of a downloaded update.
-  NATIVE_VERSION: 3
+  NATIVE_VERSION: 4
   BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
@@ -113,11 +113,24 @@ jobs:
           grep -E "versionCode|versionName" android/app/build.gradle
           node scripts/make-icons.js android/app/src/main/res
           npx cap sync android
+      - name: Add SA LINK OS (built-in emulators for GameCube, Wii, PSP and Dreamcast)
+        run: bash scripts/setup-salinkos.sh
       - name: Build APK
         working-directory: android
         run: |
+          set -o pipefail
           mkdir -p ~/.android && cp ../signing/debug.keystore ~/.android/debug.keystore
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../ci-android/build.log
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "lib/|assets/os/" | tee -a ../ci-android/salinkos.txt
+      - name: Publish the Android report to the ci-android branch
+        if: always()
+        run: |
+          cd ci-android 2>/dev/null || exit 0
+          tail -c 400000 build.log > build-tail.log 2>/dev/null && mv build-tail.log build.log
+          git init -q && git checkout -q -b ci-android
+          git config user.name "SA LINK STATION build" && git config user.email "actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Build ${BUILD_NUMBER} Android report" || exit 0
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-android
       - name: Collect APK
         run: |
           mkdir -p out

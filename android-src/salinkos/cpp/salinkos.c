@@ -1,0 +1,708 @@
+/*
+ * SA LINK OS — the native emulation engine inside SA LINK STATION for Android.
+ *
+ * A small libretro frontend: it loads an emulator core (a .so built into the app, such as Dolphin for
+ * GameCube and Wii), feeds it the game, and gives it what it needs to run:
+ *   video  — cores that draw with the GPU render into an OpenGL ES framebuffer we own; software cores
+ *            hand us pixels that we upload to a texture. Either way the picture is drawn into the screen
+ *            area the controller overlay leaves free, keeping the game's shape.
+ *   audio  — samples go into a ring buffer that a Java thread plays through AudioTrack.
+ *   input  — the touch controller and physical controllers set RetroPad button and stick values.
+ *   saves  — save states and the game's own save memory are written straight to files.
+ *   pacing — the core runs at its own frame rate (60 or 50 per second) whatever the screen's refresh
+ *            rate is (many phones run at 90, 120 or 144 Hz).
+ * Everything that touches the core runs on the GLSurfaceView render thread (SaLinkOsActivity).
+ */
+#include <jni.h>
+#include <dlfcn.h>
+#include <android/log.h>
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "libretro_min.h"
+
+#define TAG "SALINKOS"
+/* Everything is logged to logcat and to a file the overlay can show, so a problem on a phone can be read
+ * without a computer. */
+static FILE *logf;
+static pthread_mutex_t log_mx = PTHREAD_MUTEX_INITIALIZER;
+static void vlog(int prio, const char *tag, const char *fmt, va_list ap) {
+   va_list ap2; va_copy(ap2, ap);
+   __android_log_vprint(prio, tag, fmt, ap);
+   pthread_mutex_lock(&log_mx);
+   if (logf) {
+      fputs(prio >= ANDROID_LOG_ERROR ? "E " : prio == ANDROID_LOG_WARN ? "W " : "I ", logf);
+      vfprintf(logf, fmt, ap2);
+      size_t n = strlen(fmt);
+      if (!n || fmt[n - 1] != '\n') fputc('\n', logf);
+      fflush(logf);
+   }
+   pthread_mutex_unlock(&log_mx);
+   va_end(ap2);
+}
+static void logp(int prio, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vlog(prio, TAG, fmt, ap); va_end(ap); }
+#define LOGI(...) logp(ANDROID_LOG_INFO, __VA_ARGS__)
+#define LOGE(...) logp(ANDROID_LOG_ERROR, __VA_ARGS__)
+
+/* ---------- the core's entry points ---------- */
+static struct {
+   void *handle;
+   void (*init)(void);
+   void (*deinit)(void);
+   void (*get_system_info)(struct retro_system_info *);
+   void (*get_system_av_info)(struct retro_system_av_info *);
+   void (*set_environment)(retro_environment_t);
+   void (*set_video_refresh)(retro_video_refresh_t);
+   void (*set_audio_sample)(retro_audio_sample_t);
+   void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+   void (*set_input_poll)(retro_input_poll_t);
+   void (*set_input_state)(retro_input_state_t);
+   void (*set_controller_port_device)(unsigned, unsigned);
+   void (*reset)(void);
+   void (*run)(void);
+   size_t (*serialize_size)(void);
+   bool (*serialize)(void *, size_t);
+   bool (*unserialize)(const void *, size_t);
+   bool (*load_game)(const struct retro_game_info *);
+   void (*unload_game)(void);
+   void *(*get_memory_data)(unsigned);
+   size_t (*get_memory_size)(unsigned);
+} core;
+
+static char core_path[1024], sys_dir[1024], save_dir[1024], sram_path[1024], game_path[1024];
+static void *game_data;
+static bool loaded, shutdown_requested;
+static struct retro_system_av_info av;
+static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
+static char message[512];
+
+/* ---------- core options ---------- */
+#define MAX_OPTS 512
+static struct { char *key, *desc, *values, *value; } opts[MAX_OPTS];
+static int n_opts;
+static bool opts_dirty;
+static char *over_key[MAX_OPTS], *over_val[MAX_OPTS];
+static int n_over;
+
+static int find_opt(const char *key) { for (int i = 0; i < n_opts; i++) if (!strcmp(opts[i].key, key)) return i; return -1; }
+static const char *find_over(const char *key) { for (int i = 0; i < n_over; i++) if (!strcmp(over_key[i], key)) return over_val[i]; return NULL; }
+static bool value_allowed(const char *values, const char *v) {
+   size_t n = strlen(v);
+   for (const char *p = values; p && *p;) {
+      const char *bar = strchr(p, '|');
+      size_t len = bar ? (size_t)(bar - p) : strlen(p);
+      if (len == n && !strncmp(p, v, n)) return true;
+      p = bar ? bar + 1 : NULL;
+   }
+   return false;
+}
+/* legacy option list: { key, "Description; first|second|third" } — the first value is the default */
+static void set_variables(const struct retro_variable *v) {
+   for (; v && v->key; v++) {
+      const char *semi = v->value ? strstr(v->value, "; ") : NULL;
+      const char *vals = semi ? semi + 2 : (v->value ? v->value : "");
+      int i = find_opt(v->key);
+      if (i < 0) { if (n_opts >= MAX_OPTS) continue; i = n_opts++; memset(&opts[i], 0, sizeof opts[i]); }
+      else { free(opts[i].key); free(opts[i].desc); free(opts[i].values); free(opts[i].value); }
+      opts[i].key = strdup(v->key);
+      opts[i].desc = semi ? strndup(v->value, (size_t)(semi - v->value)) : strdup(v->key);
+      opts[i].values = strdup(vals);
+      const char *ov = find_over(v->key);
+      if (ov && value_allowed(vals, ov)) opts[i].value = strdup(ov);
+      else { char *first = strdup(vals); char *bar = strchr(first, '|'); if (bar) *bar = 0; opts[i].value = first; }
+   }
+}
+
+/* ---------- video ---------- */
+static struct retro_hw_render_callback hw;
+static bool use_hw, fbo_resize_pending;
+static GLuint fbo, fbo_tex, fbo_rb, sw_tex, prog;
+static GLint u_tex = -1, u_swap = -1, a_pos = -1, a_uv = -1;
+static int fbo_w, fbo_h, sw_w, sw_h;
+static unsigned frame_w, frame_h;
+static bool frame_hw, have_frame;
+static int surf_w, surf_h;
+static float rect[4]; /* game area in pixels, OpenGL coordinates (y from the bottom) */
+static int vp[4];      /* where the last frame was drawn */
+static void *gles_lib;
+static uint16_t *conv_buf;
+static size_t conv_cap;
+
+static uintptr_t get_current_framebuffer(void) { return fbo; }
+static retro_proc_address_t get_proc_address(const char *sym) {
+   void *p = (void *)eglGetProcAddress(sym);
+   if (!p && gles_lib) p = dlsym(gles_lib, sym);
+   return (retro_proc_address_t)p;
+}
+
+static GLuint compile(GLenum type, const char *src) {
+   GLuint s = glCreateShader(type);
+   glShaderSource(s, 1, &src, NULL);
+   glCompileShader(s);
+   GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+   if (!ok) { char log[512]; glGetShaderInfoLog(s, sizeof log, NULL, log); LOGE("shader: %s", log); }
+   return s;
+}
+static void gl_setup(void) {
+   static const char *vs = "attribute vec2 a_pos; attribute vec2 a_uv; varying vec2 v_uv;"
+                           "void main(){ v_uv = a_uv; gl_Position = vec4(a_pos, 0.0, 1.0); }";
+   static const char *fs = "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex; uniform float u_swap;"
+                           "void main(){ vec4 c = texture2D(u_tex, v_uv); gl_FragColor = vec4(mix(c.rgb, c.bgr, u_swap), 1.0); }";
+   prog = glCreateProgram();
+   glAttachShader(prog, compile(GL_VERTEX_SHADER, vs));
+   glAttachShader(prog, compile(GL_FRAGMENT_SHADER, fs));
+   glLinkProgram(prog);
+   u_tex = glGetUniformLocation(prog, "u_tex");
+   u_swap = glGetUniformLocation(prog, "u_swap");
+   a_pos = glGetAttribLocation(prog, "a_pos");
+   a_uv = glGetAttribLocation(prog, "a_uv");
+   sw_tex = 0; sw_w = sw_h = 0;
+}
+
+static void make_fbo(void) {
+   if (fbo) { glDeleteFramebuffers(1, &fbo); fbo = 0; }
+   if (fbo_tex) { glDeleteTextures(1, &fbo_tex); fbo_tex = 0; }
+   if (fbo_rb) { glDeleteRenderbuffers(1, &fbo_rb); fbo_rb = 0; }
+   int w = (int)av.geometry.max_width, h = (int)av.geometry.max_height;
+   if (w < (int)av.geometry.base_width) w = (int)av.geometry.base_width;
+   if (h < (int)av.geometry.base_height) h = (int)av.geometry.base_height;
+   if (w < 640) w = 640;
+   if (h < 528) h = 528;
+   if (w > 4096) w = 4096;
+   if (h > 4096) h = 4096;
+   fbo_w = w; fbo_h = h;
+   glGenTextures(1, &fbo_tex);
+   glBindTexture(GL_TEXTURE_2D, fbo_tex);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   glGenFramebuffers(1, &fbo);
+   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbo_tex, 0);
+   if (hw.depth || hw.stencil) {
+      glGenRenderbuffers(1, &fbo_rb);
+      glBindRenderbuffer(GL_RENDERBUFFER, fbo_rb);
+      glRenderbufferStorage(GL_RENDERBUFFER, hw.stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24, w, h);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, hw.stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbo_rb);
+   }
+   GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+   if (st != GL_FRAMEBUFFER_COMPLETE) LOGE("framebuffer incomplete: 0x%x", st);
+   glClearColor(0, 0, 0, 1);
+   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   LOGI("framebuffer %dx%d depth=%d stencil=%d", w, h, hw.depth, hw.stencil);
+}
+
+static void upload_sw(const void *data, unsigned w, unsigned h, size_t pitch) {
+   if (!sw_tex) {
+      glGenTextures(1, &sw_tex);
+      glBindTexture(GL_TEXTURE_2D, sw_tex);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   }
+   glBindTexture(GL_TEXTURE_2D, sw_tex);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+   GLenum fmt = GL_RGB, type = GL_UNSIGNED_SHORT_5_6_5;
+   GLint ifmt = GL_RGB;
+   const void *src = data;
+   if (pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) {
+      fmt = GL_RGBA; ifmt = GL_RGBA; type = GL_UNSIGNED_BYTE;
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(pitch / 4));
+   } else if (pixfmt == RETRO_PIXEL_FORMAT_RGB565) {
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(pitch / 2));
+   } else { /* 0RGB1555 → RGB565 */
+      size_t need = (size_t)w * h;
+      if (conv_cap < need) { free(conv_buf); conv_buf = malloc(need * 2); conv_cap = need; }
+      for (unsigned y = 0; y < h; y++) {
+         const uint16_t *row = (const uint16_t *)((const uint8_t *)data + y * pitch);
+         for (unsigned x = 0; x < w; x++) { uint16_t c = row[x]; conv_buf[y * w + x] = (uint16_t)(((c & 0x7c00) << 1) | ((c & 0x03e0) << 1) | (c & 0x1f)); }
+      }
+      src = conv_buf;
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+   }
+   if ((int)w != sw_w || (int)h != sw_h) { glTexImage2D(GL_TEXTURE_2D, 0, ifmt, (GLsizei)w, (GLsizei)h, 0, fmt, type, src); sw_w = (int)w; sw_h = (int)h; }
+   else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)w, (GLsizei)h, fmt, type, src);
+   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+}
+
+static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch) {
+   if (!data || !w || !h) return; /* repeat the last frame */
+   frame_w = w; frame_h = h; have_frame = true;
+   if (data == RETRO_HW_FRAME_BUFFER_VALID) { frame_hw = true; return; }
+   frame_hw = false;
+   upload_sw(data, w, h, pitch);
+}
+
+static float aspect(void) {
+   if (av.geometry.aspect_ratio > 0.1f) return av.geometry.aspect_ratio;
+   if (frame_w && frame_h) return (float)frame_w / (float)frame_h;
+   if (av.geometry.base_height) return (float)av.geometry.base_width / (float)av.geometry.base_height;
+   return 4.0f / 3.0f;
+}
+
+static void present(void) {
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   glBindVertexArray(0);
+   glBindBuffer(GL_ARRAY_BUFFER, 0);
+   glUseProgram(prog);
+   glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE);
+   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+   glViewport(0, 0, surf_w, surf_h);
+   glClearColor(0, 0, 0, 1);
+   glClear(GL_COLOR_BUFFER_BIT);
+   if (!have_frame) return;
+   float rx = rect[0], ry = rect[1], rw = rect[2], rh = rect[3];
+   if (rw < 2 || rh < 2) { rx = 0; ry = 0; rw = (float)surf_w; rh = (float)surf_h; }
+   float a = aspect(), vw = rw, vh = rw / a;
+   if (vh > rh) { vh = rh; vw = rh * a; }
+   vp[0] = (int)(rx + (rw - vw) / 2); vp[1] = (int)(ry + (rh - vh) / 2); vp[2] = (int)vw; vp[3] = (int)vh;
+   glViewport(vp[0], vp[1], vp[2], vp[3]);
+   glActiveTexture(GL_TEXTURE0);
+   glBindSampler(0, 0);
+   glBindTexture(GL_TEXTURE_2D, frame_hw ? fbo_tex : sw_tex);
+   float u = frame_hw ? (float)frame_w / (float)fbo_w : 1.0f, v = frame_hw ? (float)frame_h / (float)fbo_h : 1.0f;
+   bool flip = frame_hw ? !hw.bottom_left_origin : true;
+   static const float pos[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+   float uv[8];
+   if (!flip) { float t[8] = { 0, 0, u, 0, 0, v, u, v }; memcpy(uv, t, sizeof uv); }
+   else { float t[8] = { 0, v, u, v, 0, 0, u, 0 }; memcpy(uv, t, sizeof uv); }
+   glUniform1i(u_tex, 0);
+   glUniform1f(u_swap, (!frame_hw && pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) ? 1.0f : 0.0f);
+   glEnableVertexAttribArray((GLuint)a_pos);
+   glVertexAttribPointer((GLuint)a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
+   glEnableVertexAttribArray((GLuint)a_uv);
+   glVertexAttribPointer((GLuint)a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
+   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+   glDisableVertexAttribArray((GLuint)a_pos);
+   glDisableVertexAttribArray((GLuint)a_uv);
+}
+
+/* ---------- audio ---------- */
+static int16_t *ring;
+static size_t ring_cap, ring_r, ring_w, ring_n;
+static pthread_mutex_t ring_mx = PTHREAD_MUTEX_INITIALIZER;
+static void audio_push(const int16_t *d, size_t samples) {
+   pthread_mutex_lock(&ring_mx);
+   if (ring) {
+      for (size_t i = 0; i < samples; i++) {
+         if (ring_n == ring_cap) { ring_r = (ring_r + 2) % ring_cap; ring_n -= 2; } /* drop the oldest frame */
+         ring[ring_w] = d[i]; ring_w = (ring_w + 1) % ring_cap; ring_n++;
+      }
+   }
+   pthread_mutex_unlock(&ring_mx);
+}
+static void audio_sample(int16_t l, int16_t r) { int16_t s[2] = { l, r }; audio_push(s, 2); }
+static size_t audio_batch(const int16_t *data, size_t frames) { audio_push(data, frames * 2); return frames; }
+
+/* ---------- input ---------- */
+/* RetroPad ids 0–15 are buttons; 16–19 left stick right/left/down/up, 20–23 the right stick (0..32767 each) */
+static volatile int16_t pad[2][24];
+static volatile bool paused;
+static volatile int fast;
+static void input_poll(void) {}
+static int16_t axis(int port, int pos, int neg) {
+   int v = (int)pad[port][pos] - (int)pad[port][neg];
+   return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+   if (port > 1) return 0;
+   device &= RETRO_DEVICE_MASK;
+   if (device == RETRO_DEVICE_JOYPAD) {
+      if (id == RETRO_DEVICE_ID_JOYPAD_MASK) { int16_t m = 0; for (int i = 0; i < 16; i++) if (pad[port][i]) m |= (int16_t)(1 << i); return m; }
+      return (id < 16 && pad[port][id]) ? 1 : 0;
+   }
+   if (device == RETRO_DEVICE_ANALOG) {
+      if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return (id < 16 && pad[port][id]) ? 0x7fff : 0;
+      int b = index == RETRO_DEVICE_INDEX_ANALOG_RIGHT ? 20 : 16;
+      if (id == RETRO_DEVICE_ID_ANALOG_X) return axis((int)port, b, b + 1);
+      if (id == RETRO_DEVICE_ID_ANALOG_Y) return axis((int)port, b + 2, b + 3);
+   }
+   return 0;
+}
+
+/* ---------- what the core may ask for ---------- */
+static void core_log(enum retro_log_level level, const char *fmt, ...) {
+   va_list ap; va_start(ap, fmt);
+   if (level == RETRO_LOG_DEBUG) { va_end(ap); return; }
+   int prio = level >= RETRO_LOG_ERROR ? ANDROID_LOG_ERROR : level == RETRO_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO;
+   vlog(prio, "SALINKOS-core", fmt, ap);
+   va_end(ap);
+}
+static bool set_rumble(unsigned port, enum retro_rumble_effect e, uint16_t s) { (void)port; (void)e; (void)s; return true; }
+static retro_time_t perf_usec(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (retro_time_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+static uint64_t perf_features(void) { return 0; }
+static retro_perf_tick_t perf_ticks(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (retro_perf_tick_t)t.tv_sec * 1000000000 + t.tv_nsec; }
+static void perf_register(struct retro_perf_counter *c) { if (c) c->registered = true; }
+static void perf_start(struct retro_perf_counter *c) { if (c) { c->call_cnt++; c->start = perf_ticks(); } }
+static void perf_stop(struct retro_perf_counter *c) { if (c) c->total += perf_ticks() - c->start; }
+static void perf_log(void) {}
+
+static bool environment(unsigned cmd, void *data) {
+   switch (cmd) {
+   case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool *)data = true; return true;
+   case RETRO_ENVIRONMENT_GET_OVERSCAN: *(bool *)data = false; return true;
+   case RETRO_ENVIRONMENT_SET_MESSAGE: {
+      const struct retro_message *m = data;
+      if (m && m->msg) { snprintf(message, sizeof message, "%s", m->msg); LOGI("message: %s", m->msg); }
+      return true;
+   }
+   case RETRO_ENVIRONMENT_SET_MESSAGE_EXT: {
+      const char *const *m = data; /* the message text is the first field */
+      if (m && *m) { snprintf(message, sizeof message, "%s", *m); LOGI("message: %s", *m); }
+      return true;
+   }
+   case RETRO_ENVIRONMENT_SHUTDOWN: shutdown_requested = true; return true;
+   case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: return true;
+   case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char **)data = sys_dir; return true;
+   case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: *(const char **)data = sys_dir; return true;
+   case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char **)data = save_dir; return true;
+   case RETRO_ENVIRONMENT_GET_LIBRETRO_PATH: *(const char **)data = core_path; return true;
+   case RETRO_ENVIRONMENT_GET_USERNAME: *(const char **)data = "SA LINK"; return true;
+   case RETRO_ENVIRONMENT_GET_LANGUAGE: *(unsigned *)data = 0; return true;
+   case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+      enum retro_pixel_format f = *(const enum retro_pixel_format *)data;
+      if (f > RETRO_PIXEL_FORMAT_RGB565) return false;
+      pixfmt = f; return true;
+   }
+   case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: return true;
+   case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
+   case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
+   case RETRO_ENVIRONMENT_GET_INPUT_MAX_USERS: *(unsigned *)data = 2; return true;
+   case RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES:
+      *(uint64_t *)data = (1 << RETRO_DEVICE_JOYPAD) | (1 << RETRO_DEVICE_ANALOG); return true;
+   case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback *)data)->log = core_log; return true;
+   case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: {
+      struct retro_perf_callback *p = data;
+      p->get_time_usec = perf_usec; p->get_cpu_features = perf_features; p->get_perf_counter = perf_ticks;
+      p->perf_register = perf_register; p->perf_start = perf_start; p->perf_stop = perf_stop; p->perf_log = perf_log;
+      return true;
+   }
+   case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: ((struct retro_rumble_interface *)data)->set_rumble_state = set_rumble; return true;
+   case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: return false; /* cores fall back to the simple option list */
+   case RETRO_ENVIRONMENT_SET_VARIABLES: set_variables((const struct retro_variable *)data); return true;
+   case RETRO_ENVIRONMENT_GET_VARIABLE: {
+      struct retro_variable *v = data;
+      if (!v || !v->key) return false;
+      int i = find_opt(v->key);
+      if (i >= 0) { v->value = opts[i].value; return true; }
+      const char *ov = find_over(v->key);
+      v->value = ov;
+      return ov != NULL;
+   }
+   case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = opts_dirty; opts_dirty = false; return true;
+   case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned *)data = RETRO_HW_CONTEXT_OPENGLES3; return true;
+   case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true;
+   case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+      struct retro_hw_render_callback *cb = data;
+      bool gles = cb->context_type == RETRO_HW_CONTEXT_OPENGLES2 || cb->context_type == RETRO_HW_CONTEXT_OPENGLES3 ||
+                  (cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION && cb->version_major <= 3);
+      LOGI("core asks for GPU context type %d (%u.%u): %s", cb->context_type, cb->version_major, cb->version_minor, gles ? "yes" : "no");
+      if (!gles) return false;
+      cb->get_current_framebuffer = get_current_framebuffer;
+      cb->get_proc_address = get_proc_address;
+      hw = *cb; use_hw = true;
+      return true;
+   }
+   case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+      const struct retro_system_av_info *n = data;
+      bool grow = n->geometry.max_width > av.geometry.max_width || n->geometry.max_height > av.geometry.max_height;
+      av = *n;
+      if (use_hw && loaded && grow && ((int)av.geometry.max_width > fbo_w || (int)av.geometry.max_height > fbo_h)) fbo_resize_pending = true;
+      return true;
+   }
+   case RETRO_ENVIRONMENT_SET_GEOMETRY: {
+      const struct retro_game_geometry *g = data;
+      av.geometry.base_width = g->base_width; av.geometry.base_height = g->base_height; av.geometry.aspect_ratio = g->aspect_ratio;
+      return true;
+   }
+   case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: *(int *)data = 3; return true;
+   case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *(bool *)data = fast > 0; return true;
+   case RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE: *(float *)data = 60.0f; return true;
+   default: return false;
+   }
+}
+
+/* ---------- save memory and states ---------- */
+static void sram_io(bool write) {
+   if (!sram_path[0] || !core.get_memory_data) return;
+   void *mem = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+   size_t size = core.get_memory_size ? core.get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0;
+   if (!mem || !size) return;
+   FILE *f = fopen(sram_path, write ? "wb" : "rb");
+   if (!f) return;
+   if (write) fwrite(mem, 1, size, f); else fread(mem, 1, size, f);
+   fclose(f);
+}
+
+/* ---------- JNI ---------- */
+#define JNI(name) Java_com_wessage_salinkstation_SaLinkOsNative_##name
+
+static void copy_str(JNIEnv *env, jstring s, char *out, size_t cap) {
+   out[0] = 0;
+   if (!s) return;
+   const char *c = (*env)->GetStringUTFChars(env, s, NULL);
+   snprintf(out, cap, "%s", c);
+   (*env)->ReleaseStringUTFChars(env, s, c);
+}
+
+/* text from cores goes to Java as modified UTF-8: anything that isn't a 1–3 byte UTF-8 sequence becomes '?' */
+static jstring jstr(JNIEnv *env, const char *in) {
+   size_t n = strlen(in);
+   char *out = malloc(n + 1), *o = out;
+   const unsigned char *p = (const unsigned char *)in;
+   while (*p) {
+      int len = *p < 0x80 ? 1 : (*p & 0xe0) == 0xc0 ? 2 : (*p & 0xf0) == 0xe0 ? 3 : 0;
+      bool ok = len > 0;
+      for (int i = 1; ok && i < len; i++) ok = (p[i] & 0xc0) == 0x80;
+      if (!ok) { *o++ = '?'; p++; continue; }
+      for (int i = 0; i < len; i++) *o++ = (char)p[i];
+      p += len;
+   }
+   *o = 0;
+   jstring s = (*env)->NewStringUTF(env, out);
+   free(out);
+   return s;
+}
+
+#define SYM(field, name) do { *(void **)&core.field = dlsym(core.handle, name); if (!core.field) { snprintf(err, sizeof err, "The emulator is missing %s", name); goto fail; } } while (0)
+
+/* Loads the core and the game. Runs on the render thread with the GL context current.
+ * Returns NULL when the game is running, otherwise a message for the player. */
+JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore, jstring jgame, jstring jsys,
+                                          jstring jsave, jstring jsram, jobjectArray joverrides) {
+   (void)cls;
+   static char err[512];
+   copy_str(env, jcore, core_path, sizeof core_path);
+   copy_str(env, jgame, game_path, sizeof game_path);
+   copy_str(env, jsys, sys_dir, sizeof sys_dir);
+   copy_str(env, jsave, save_dir, sizeof save_dir);
+   copy_str(env, jsram, sram_path, sizeof sram_path);
+   n_over = 0;
+   if (joverrides) {
+      jsize n = (*env)->GetArrayLength(env, joverrides);
+      for (jsize i = 0; i < n && n_over < MAX_OPTS; i++) {
+         jstring s = (jstring)(*env)->GetObjectArrayElement(env, joverrides, i);
+         char kv[512]; copy_str(env, s, kv, sizeof kv);
+         char *eq = strchr(kv, '=');
+         if (eq) { *eq = 0; over_key[n_over] = strdup(kv); over_val[n_over] = strdup(eq + 1); n_over++; }
+      }
+   }
+   gles_lib = dlopen("libGLESv3.so", RTLD_NOW | RTLD_GLOBAL);
+   if (!gles_lib) gles_lib = dlopen("libGLESv2.so", RTLD_NOW | RTLD_GLOBAL);
+   gl_setup();
+
+   core.handle = dlopen(core_path, RTLD_NOW | RTLD_LOCAL);
+   if (!core.handle) { snprintf(err, sizeof err, "Couldn't load the emulator: %s", dlerror()); goto fail; }
+   SYM(init, "retro_init"); SYM(deinit, "retro_deinit");
+   SYM(get_system_info, "retro_get_system_info"); SYM(get_system_av_info, "retro_get_system_av_info");
+   SYM(set_environment, "retro_set_environment"); SYM(set_video_refresh, "retro_set_video_refresh");
+   SYM(set_audio_sample, "retro_set_audio_sample"); SYM(set_audio_sample_batch, "retro_set_audio_sample_batch");
+   SYM(set_input_poll, "retro_set_input_poll"); SYM(set_input_state, "retro_set_input_state");
+   SYM(set_controller_port_device, "retro_set_controller_port_device");
+   SYM(reset, "retro_reset"); SYM(run, "retro_run");
+   SYM(serialize_size, "retro_serialize_size"); SYM(serialize, "retro_serialize"); SYM(unserialize, "retro_unserialize");
+   SYM(load_game, "retro_load_game"); SYM(unload_game, "retro_unload_game");
+   SYM(get_memory_data, "retro_get_memory_data"); SYM(get_memory_size, "retro_get_memory_size");
+
+   core.set_environment(environment);
+   core.init();
+   core.set_video_refresh(video_refresh);
+   core.set_audio_sample(audio_sample);
+   core.set_audio_sample_batch(audio_batch);
+   core.set_input_poll(input_poll);
+   core.set_input_state(input_state);
+
+   struct retro_system_info si; memset(&si, 0, sizeof si);
+   core.get_system_info(&si);
+   LOGI("core %s %s, full path: %d", si.library_name ? si.library_name : "?", si.library_version ? si.library_version : "", si.need_fullpath);
+   struct retro_game_info gi; memset(&gi, 0, sizeof gi);
+   gi.path = game_path;
+   if (!si.need_fullpath) { /* small games are handed over in memory */
+      FILE *f = fopen(game_path, "rb");
+      if (!f) { snprintf(err, sizeof err, "Couldn't open the game file"); goto fail; }
+      fseek(f, 0, SEEK_END); long size = ftell(f); fseek(f, 0, SEEK_SET);
+      game_data = malloc(size > 0 ? (size_t)size : 1);
+      gi.size = fread(game_data, 1, (size_t)(size > 0 ? size : 0), f);
+      gi.data = game_data;
+      fclose(f);
+   }
+   if (!core.load_game(&gi)) {
+      snprintf(err, sizeof err, "%s", message[0] ? message : "The emulator couldn't open this game. Check that the file isn't damaged and that any BIOS it needs is added under Setup.");
+      goto fail;
+   }
+   core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+   memset(&av, 0, sizeof av);
+   core.get_system_av_info(&av);
+   LOGI("game loaded: %ux%u (max %ux%u) %.3f fps, %.0f Hz audio, GPU: %d",
+        av.geometry.base_width, av.geometry.base_height, av.geometry.max_width, av.geometry.max_height, av.timing.fps, av.timing.sample_rate, use_hw);
+
+   size_t cap = (size_t)((av.timing.sample_rate > 0 ? av.timing.sample_rate : 48000) * 0.5) * 2;
+   pthread_mutex_lock(&ring_mx);
+   ring = calloc(cap, sizeof *ring); ring_cap = cap; ring_r = ring_w = ring_n = 0;
+   pthread_mutex_unlock(&ring_mx);
+
+   if (use_hw) { make_fbo(); if (hw.context_reset) hw.context_reset(); }
+   sram_io(false);
+   loaded = true;
+   return NULL;
+fail:
+   LOGE("%s", err);
+   return jstr(env, err);
+}
+
+/* the GL context was lost and recreated (for example after the app went to the background) */
+JNIEXPORT void JNICALL JNI(nativeContextReset)(JNIEnv *env, jclass cls) {
+   (void)env; (void)cls;
+   gl_setup();
+   if (loaded && use_hw) { fbo = fbo_tex = fbo_rb = 0; make_fbo(); if (hw.context_reset) hw.context_reset(); }
+}
+
+JNIEXPORT void JNICALL JNI(nativeLogFile)(JNIEnv *env, jclass cls, jstring jpath) {
+   (void)cls;
+   char path[1024]; copy_str(env, jpath, path, sizeof path);
+   pthread_mutex_lock(&log_mx);
+   if (logf) fclose(logf);
+   logf = fopen(path, "w");
+   pthread_mutex_unlock(&log_mx);
+}
+/* x, y, width, height of the last drawn frame, for the Continue playing picture */
+JNIEXPORT jboolean JNICALL JNI(nativeViewport)(JNIEnv *env, jclass cls, jintArray out) {
+   (void)cls;
+   if (!have_frame || vp[2] < 2 || vp[3] < 2) return JNI_FALSE;
+   jint v[4] = { vp[0], vp[1], vp[2], vp[3] };
+   (*env)->SetIntArrayRegion(env, out, 0, 4, v);
+   return JNI_TRUE;
+}
+JNIEXPORT jstring JNICALL JNI(nativeMessage)(JNIEnv *env, jclass cls) {
+   (void)cls;
+   jstring s = jstr(env, message);
+   message[0] = 0;
+   return s;
+}
+
+JNIEXPORT void JNICALL JNI(nativeSurface)(JNIEnv *env, jclass cls, jint w, jint h) { (void)env; (void)cls; surf_w = w; surf_h = h; }
+JNIEXPORT void JNICALL JNI(nativeRect)(JNIEnv *env, jclass cls, jfloat x, jfloat y, jfloat w, jfloat h) {
+   (void)env; (void)cls; rect[0] = x; rect[1] = y; rect[2] = w; rect[3] = h;
+}
+
+static int64_t last_ns;
+static double acc;
+/* one display refresh: run the core as many times as its own frame rate calls for, then draw */
+JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
+   (void)env; (void)cls;
+   if (loaded && !paused) {
+      if (!last_ns) last_ns = now;
+      double dt = (double)(now - last_ns) / 1e9;
+      if (dt > 0.25) dt = 0.25;
+      if (dt < 0) dt = 0;
+      double ft = 1.0 / (av.timing.fps > 1 ? av.timing.fps : 60.0);
+      acc += dt * (fast ? 3.0 : 1.0);
+      int runs = 0, most = fast ? 4 : 2;
+      while (acc >= ft && runs < most) { core.run(); runs++; acc -= ft; }
+      if (acc > ft * 4) acc = 0;
+      if (fbo_resize_pending) { fbo_resize_pending = false; make_fbo(); }
+   }
+   last_ns = now;
+   present();
+}
+
+JNIEXPORT void JNICALL JNI(nativeInput)(JNIEnv *env, jclass cls, jint port, jint id, jint value) {
+   (void)env; (void)cls;
+   if (port < 0 || port > 1 || id < 0 || id > 23) return;
+   pad[port][id] = (int16_t)(value > 32767 ? 32767 : value < 0 ? 0 : value);
+}
+JNIEXPORT void JNICALL JNI(nativePause)(JNIEnv *env, jclass cls, jboolean p) { (void)env; (void)cls; paused = p; last_ns = 0; acc = 0; }
+JNIEXPORT void JNICALL JNI(nativeFast)(JNIEnv *env, jclass cls, jboolean f) { (void)env; (void)cls; fast = f ? 1 : 0; }
+JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) core.reset(); }
+JNIEXPORT jdouble JNICALL JNI(nativeSampleRate)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.sample_rate; }
+JNIEXPORT jfloat JNICALL JNI(nativeAspect)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return aspect(); }
+JNIEXPORT jboolean JNICALL JNI(nativeShutdown)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return shutdown_requested; }
+
+JNIEXPORT jint JNICALL JNI(nativeAudio)(JNIEnv *env, jclass cls, jshortArray out) {
+   (void)cls;
+   jsize cap = (*env)->GetArrayLength(env, out);
+   jshort *buf = (*env)->GetShortArrayElements(env, out, NULL);
+   size_t n = 0;
+   pthread_mutex_lock(&ring_mx);
+   if (ring) {
+      size_t keep = ring_cap / 5; /* about 0.1 s */
+      if (ring_n > ring_cap / 2) { size_t drop = (ring_n - keep) & ~(size_t)1; ring_r = (ring_r + drop) % ring_cap; ring_n -= drop; }
+      n = ring_n < (size_t)cap ? ring_n : (size_t)cap;
+      n &= ~(size_t)1;
+      for (size_t i = 0; i < n; i++) { buf[i] = ring[ring_r]; ring_r = (ring_r + 1) % ring_cap; }
+      ring_n -= n;
+   }
+   pthread_mutex_unlock(&ring_mx);
+   (*env)->ReleaseShortArrayElements(env, out, buf, 0);
+   return (jint)n;
+}
+
+static bool state_io(JNIEnv *env, jstring jpath, bool write) {
+   if (!loaded) return false;
+   char path[1024]; copy_str(env, jpath, path, sizeof path);
+   bool ok = false;
+   if (write) {
+      size_t size = core.serialize_size();
+      void *buf = size ? malloc(size) : NULL;
+      if (buf && core.serialize(buf, size)) {
+         FILE *f = fopen(path, "wb");
+         if (f) { ok = fwrite(buf, 1, size, f) == size; fclose(f); }
+      }
+      free(buf);
+   } else {
+      FILE *f = fopen(path, "rb");
+      if (f) {
+         fseek(f, 0, SEEK_END); long size = ftell(f); fseek(f, 0, SEEK_SET);
+         void *buf = size > 0 ? malloc((size_t)size) : NULL;
+         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size) ok = core.unserialize(buf, (size_t)size);
+         free(buf); fclose(f);
+      }
+   }
+   LOGI("%s state %s: %s", write ? "save" : "load", path, ok ? "ok" : "failed");
+   return ok;
+}
+JNIEXPORT jboolean JNICALL JNI(nativeSaveState)(JNIEnv *env, jclass cls, jstring path) { (void)cls; return state_io(env, path, true); }
+JNIEXPORT jboolean JNICALL JNI(nativeLoadState)(JNIEnv *env, jclass cls, jstring path) { (void)cls; return state_io(env, path, false); }
+
+/* "key|description|current|value1|value2..." per line, for the Display sheet */
+JNIEXPORT jstring JNICALL JNI(nativeOptions)(JNIEnv *env, jclass cls) {
+   (void)cls;
+   size_t cap = 1024, len = 0;
+   char *out = malloc(cap); out[0] = 0;
+   for (int i = 0; i < n_opts; i++) {
+      size_t need = strlen(opts[i].key) + strlen(opts[i].desc) + strlen(opts[i].value) + strlen(opts[i].values) + 8;
+      if (len + need >= cap) { cap = (len + need) * 2; out = realloc(out, cap); }
+      len += (size_t)snprintf(out + len, cap - len, "%s|%s|%s|%s\n", opts[i].key, opts[i].desc, opts[i].value, opts[i].values);
+   }
+   jstring s = jstr(env, out);
+   free(out);
+   return s;
+}
+JNIEXPORT void JNICALL JNI(nativeSetOption)(JNIEnv *env, jclass cls, jstring jkey, jstring jval) {
+   (void)cls;
+   char key[256], val[256]; copy_str(env, jkey, key, sizeof key); copy_str(env, jval, val, sizeof val);
+   int i = find_opt(key);
+   if (i < 0 || !value_allowed(opts[i].values, val)) return;
+   free(opts[i].value); opts[i].value = strdup(val); opts_dirty = true;
+}
+
+/* saves the game's own save memory and shuts the core down; the process exits right after */
+JNIEXPORT void JNICALL JNI(nativeUnload)(JNIEnv *env, jclass cls) {
+   (void)env; (void)cls;
+   if (!loaded) return;
+   sram_io(true);
+   if (use_hw && hw.context_destroy) hw.context_destroy();
+   core.unload_game();
+   core.deinit();
+   loaded = false;
+}

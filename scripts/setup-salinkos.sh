@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Adds SA LINK OS, the built-in emulation engine, to the Android project made by `npx cap add android`.
+#   - the engine (android-src/salinkos: C frontend + Java activity and plugin)
+#   - prebuilt libretro emulator cores for 64-bit ARM phones, downloaded from the libretro buildbot
+#   - the system files those emulators ship with (fonts, shaders, game settings; no BIOS or keys)
+#   - assets/os/cores.json, which tells the app which emulators made it in
+# Run after `npx cap sync android` (sync rewrites the assets folder). Writes a report to ci-android/.
+set -uo pipefail
+APP=android/app
+SRC=$APP/src/main
+REPORT=ci-android/salinkos.txt
+mkdir -p ci-android "$SRC/cpp" "$SRC/jniLibs/arm64-v8a" "$SRC/assets/os"
+: > "$REPORT"
+say() { echo "$@" | tee -a "$REPORT"; }
+
+cp android-src/salinkos/cpp/* "$SRC/cpp/"
+cp android-src/salinkos/*.java "$SRC/java/com/wessage/salinkstation/"
+
+BOT=https://buildbot.libretro.com
+# core id | file on the buildbot | system files zip (or -)
+CORES=(
+  "dolphin|dolphin_libretro_android.so|Dolphin.zip"
+  "ppsspp|ppsspp_libretro_android.so|PPSSPP.zip"
+  "flycast|flycast_libretro_android.so|-"
+)
+NDK_LIB=""
+if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+  NDK_LIB="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+fi
+SYSTEM_LIBS=" libc.so libm.so libdl.so liblog.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libEGL.so libandroid.so libOpenSLES.so libz.so libvulkan.so libaaudio.so libmediandk.so libjnigraphics.so libOpenMAXAL.so libc++_shared.so "
+json="["
+tmp=$(mktemp -d)
+for entry in "${CORES[@]}"; do
+  IFS='|' read -r core file sys <<< "$entry"
+  url="$BOT/nightly/android/latest/arm64-v8a/$file.zip"
+  if ! curl -fsSL --retry 3 -o "$tmp/$core.zip" "$url"; then say "MISSING $core: couldn't download $url"; continue; fi
+  rm -rf "$tmp/$core" && mkdir -p "$tmp/$core" && unzip -q -o "$tmp/$core.zip" -d "$tmp/$core"
+  so=$(find "$tmp/$core" -name '*.so' | head -1)
+  if [ -z "$so" ]; then say "MISSING $core: no .so inside $file.zip"; continue; fi
+  lib="lib${core}_libretro_android.so"
+  cp "$so" "$SRC/jniLibs/arm64-v8a/$lib"
+  say "core $core: $(du -h "$so" | cut -f1) from $url"
+  needed=$(readelf -d "$so" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ')
+  say "  needs: $needed"
+  for n in $needed; do
+    case "$SYSTEM_LIBS" in *" $n "*) ;; *) say "  WARNING: $n is not part of Android" ;; esac
+    if [ "$n" = "libc++_shared.so" ] && [ ! -f "$SRC/jniLibs/arm64-v8a/libc++_shared.so" ]; then
+      if [ -f "$NDK_LIB" ]; then cp "$NDK_LIB" "$SRC/jniLibs/arm64-v8a/"; say "  added libc++_shared.so from the NDK"; else say "  WARNING: libc++_shared.so needed but not found in the NDK"; fi
+    fi
+  done
+  readelf -Ws "$so" 2>/dev/null | grep -c ' retro_' | xargs -I{} say "  retro_ functions: {}"
+  sysjson="[]"
+  if [ "$sys" != "-" ]; then
+    if curl -fsSL --retry 3 -o "$SRC/assets/os/$sys" "$BOT/assets/system/$sys"; then
+      say "  system files $sys: $(du -h "$SRC/assets/os/$sys" | cut -f1), top folders: $(unzip -Z1 "$SRC/assets/os/$sys" | cut -d/ -f1 | sort -u | head -5 | tr '\n' ' ')"
+      sysjson="[\"$sys\"]"
+    else
+      say "  WARNING: couldn't download $BOT/assets/system/$sys"
+    fi
+  fi
+  [ "$json" != "[" ] && json="$json,"
+  json="$json{\"core\":\"$core\",\"lib\":\"$lib\",\"sys\":$sysjson}"
+done
+json="$json]"
+echo "$json" > "$SRC/assets/os/cores.json"
+say "cores.json: $json"
+
+python3 scripts/patch-android-salinkos.py "$APP" | tee -a "$REPORT"

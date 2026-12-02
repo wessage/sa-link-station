@@ -61,7 +61,7 @@ const CONSOLES = [
     note: 'Works without a BIOS. Add yours for best results',
     pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
     bios: [{ f: 'scph5501.bin', d: 'US BIOS' }, { f: 'scph5500.bin', d: 'Japan BIOS' }, { f: 'scph5502.bin', d: 'Europe BIOS' }] },
-  { id: 'psp', name: 'PSP', full: 'PlayStation Portable', short: 'PSP', core: 'psp', color: '#d0d6e2', ext: ['iso', 'cso', 'pbp', 'chd', 'zip'], aspect: 16 / 9, threads: true, note: 'Windows app only for now',
+  { id: 'psp', name: 'PSP', full: 'PlayStation Portable', short: 'PSP', core: 'psp', color: '#d0d6e2', ext: ['iso', 'cso', 'pbp', 'chd', 'zip'], aspect: 16 / 9, threads: true, note: 'Windows app only for now', os: { core: 'ppsspp' },
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
   { id: 'pce', name: 'TurboGrafx-16', full: 'TurboGrafx-16 / PC Engine', short: 'PCE', core: 'pce', color: '#ff8f6b', ext: ['pce', 'sgx', 'cue', 'chd', 'zip'], aspect: 4 / 3,
     pad: { left: ['dpad'], face: TWO('II', 'I', GREY, GREY), center: [sel(), start('Run')] }, bios: [{ f: 'syscard3.pce', d: 'CD System Card 3 (CD games only)' }] },
@@ -117,15 +117,21 @@ const SWITCH_APPS = { app: 'Citron', targets: [YUZU_LIKE('Citron', 'org.citron.c
 const DOLPHIN = { app: 'Dolphin', site: 'https://dolphin-emu.org/download/', targets: [{ name: 'Dolphin', package: 'org.dolphinemu.dolphinemu',
   activity: 'org.dolphinemu.dolphinemu.ui.main.MainActivity', action: 'android.intent.action.MAIN', category: 'android.intent.category.LAUNCHER', extra: 'AutoStartFile' }] };
 
+// SA LINK OS: emulators built into the Android app (android-src/salinkos). `core` names the emulator in the
+// app's assets/os/cores.json, `bios(name)` says where a system file from Setup goes in its system folder,
+// and `hle` lists settings that let it run without a missing BIOS.
+const GC_REGION = (n) => (/(^|[^a-z])(eur|pal)([^a-z]|$)/i.test(n) ? 'EUR' : /(^|[^a-z])(jap|jpn|jp|ntsc-?j)([^a-z]|$)/i.test(n) ? 'JAP' : 'USA');
+const OS_DOLPHIN = { core: 'dolphin', bios: (n) => (/(^|\/)ipl\.bin$/i.test(n) ? `dolphin-emu/Sys/GC/${GC_REGION(n)}/IPL.bin` : null) };
+
 // Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:
 // you can set them up, import games and system files, and they'll be ready when a core is wired in
 // (set `core` to an EmulatorJS core name or connect another runtime in play.js).
 const EXTRA = [
-  { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true, external: DOLPHIN,
+  { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true, external: DOLPHIN, os: OS_DOLPHIN,
     pad: { left: ['stick', 'dpad'], face: [b(8, 'A', 0.7, 0.9, MINT, 1.3), b(0, 'B', -0.35, 1.45, CORAL, 0.8), b(9, 'X', 1.75, 0.55, GREY, 0.8), b(1, 'Y', 0.55, -0.25, GREY, 0.8)],
       shoulders: [{ i: 12, t: 'L' }, { i: 11, t: 'Z' }, { i: 13, t: 'R' }], center: [start()] },
     bios: [{ f: 'IPL.bin', d: 'Boot menu from your console (2 MB). A zip or rar with USA, EUR and JAP copies works too', type: 'BIOS', size: 2097152 }] },
-  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true, external: DOLPHIN,
+  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true, external: DOLPHIN, os: { core: 'dolphin' },
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'x' }, { i: 1, t: 'y' }, { i: 8, t: 'a' }, { i: 0, t: 'b' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), { i: 14, t: 'Home' }, start('+')] },
     bios: [{ f: 'NAND backup folder', d: 'System menu and saves from your console', type: 'Firmware', folder: true }] },
   { id: 'wiiu', name: 'Wii U', full: 'Nintendo Wii U', short: 'WIIU', color: '#7fd0ff', ext: ['wua', 'wud', 'wux', 'rpx', 'iso'], aspect: 16 / 9, soon: true,
@@ -142,6 +148,7 @@ const EXTRA = [
     pad: { left: ['dpad', 'stick'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
     bios: [{ f: 'PS3UPDAT.PUP', d: 'System firmware file', type: 'Firmware', req: true }, { f: 'License files (.rap)', d: 'For digital games you own', type: 'Keys', any: true }] },
   { id: 'dreamcast', name: 'Dreamcast', full: 'Sega Dreamcast', short: 'DC', color: '#f0a35e', ext: ['cdi', 'gdi', 'chd', 'cue'], aspect: 4 / 3, soon: true,
+    os: { core: 'flycast', bios: (n) => (/(^|\/)dc_(boot|flash)\.bin$/i.test(n) ? 'dc/' + n.split('/').pop().toLowerCase() : null), hle: ['reicast_hle_bios=enabled', 'flycast_hle_bios=enabled'] },
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'Y' }, { i: 1, t: 'X' }, { i: 8, t: 'B' }, { i: 0, t: 'A' }, [SUN, SKY, CORAL, MINT]), shoulders: [{ i: 12, t: 'L' }, { i: 13, t: 'R' }], center: [start()] },
     bios: [{ f: 'dc_boot.bin', d: 'Dreamcast BIOS', type: 'BIOS', req: true }, { f: 'dc_flash.bin', d: 'Dreamcast flash', type: 'BIOS' }] },
   { id: '3ds', name: '3DS', full: 'Nintendo 3DS', short: '3DS', color: '#ff8a8a', ext: ['3ds', 'cci', 'cxi', 'cia'], aspect: 5 / 6, soon: true,
