@@ -62,7 +62,7 @@ function ejsEngine() {
     async start(blob, name, biosBlob) {
       const s = settings();
       Object.assign(window, {
-        EJS_player: '#game', EJS_core: con.core, EJS_gameUrl: new File([blob], name), EJS_gameName: game.id,
+        EJS_player: '#game', EJS_core: game.core || con.core, EJS_gameUrl: new File([blob], con.cores ? arcadeName(name) : name), EJS_gameName: game.id,
         EJS_pathtodata: 'ejs/', EJS_startOnLoaded: true, EJS_color: '#ffc83d', EJS_backgroundColor: '#0b1414',
         EJS_volume: s.volume, EJS_threads: !!(con.threads && isolated), EJS_askBeforeExit: false, EJS_fixedSaveInterval: 8000,
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
@@ -72,6 +72,7 @@ function ejsEngine() {
         EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); onReady(); },
       });
       if (biosBlob) window.EJS_biosUrl = URL.createObjectURL(biosBlob);
+      arcadeHint();
       await loadScript('ejs/loader.js');
       const mo = new MutationObserver(hideEjsChrome); mo.observe($('#game'), { childList: true, subtree: true });
     },
@@ -209,6 +210,28 @@ function nativeEngine() {
     flush: flushSram,
     setVolume(v) { if (A.gain) A.gain.gain.value = v; },
   };
+}
+
+// ---------- arcade: offer the other emulator when a game doesn't start ----------
+// arcade emulators find the game by its zip name, so undo a browser's "ssprint (1).zip" and capitals
+const arcadeName = (n) => n.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').toLowerCase();
+// FinalBurn Neo and MAME 2003-Plus each run games the other can't (Super Sprint needs MAME, for example).
+function arcadeHint() {
+  if (!con.cores || !game || game.free) return;
+  setTimeout(() => {
+    if (engine && engine.ready) return;
+    const cur = game.core || con.core, other = con.cores.find(([v]) => v !== cur);
+    if (!other) return;
+    const bar = el('div', 'stuck');
+    bar.append(el('span', null, `Not starting? Try this game on ${other[1]}.`));
+    const b = el('button', 'pill', 'Switch'); b.type = 'button';
+    b.addEventListener('click', async () => {
+      game.core = other[0] === con.core ? undefined : other[0];
+      await DB.put('games', game);
+      location.reload();
+    });
+    bar.append(b); $('#screen').append(bar);
+  }, 15000);
 }
 
 // ---------- resume, autosave, play time ----------

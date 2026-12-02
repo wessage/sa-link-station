@@ -32,6 +32,8 @@ html,body{overflow:hidden}
 .pill.ghost{background:rgba(255,255,255,.12);color:var(--ink)}
 .badge{position:absolute;top:8px;left:8px;z-index:4;font-weight:700;font-size:13px;background:rgba(10,14,14,.75);border-radius:8px;padding:3px 8px;pointer-events:none}
 .badge[hidden]{display:none}
+.stuck{position:absolute;left:8px;right:8px;bottom:8px;z-index:16;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;background:rgba(6,20,20,.9);border-radius:12px;padding:8px 8px 8px 14px;font-weight:600}
+.stuck .pill{min-height:40px}
 .padwrap{position:relative;min-height:0;width:100%;max-width:760px;justify-self:center;background:linear-gradient(180deg,#3d414b,var(--plastic) 60%);border-radius:28px}
 .padwrap[hidden]{display:none}
 #pad{position:absolute;inset:0;min-height:0}

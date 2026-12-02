@@ -18,7 +18,7 @@ Get the newest **SA-LINK-STATION.apk** (Android) or **SA-LINK-STATION-Setup.exe*
 
 ## Consoles
 
-NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, Saturn, PlayStation, TurboGrafx-16 / PC Engine, Neo Geo Pocket, Virtual Boy, Atari Lynx, WonderSwan, Atari 2600, Atari 7800, Jaguar, 3DO and arcade (FinalBurn Neo).
+NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, Saturn, PlayStation, TurboGrafx-16 / PC Engine, Neo Geo Pocket, Virtual Boy, Atari Lynx, WonderSwan, Atari 2600, Atari 7800, Jaguar, 3DO and arcade (FinalBurn Neo and MAME 2003-Plus; each arcade game can use either).
 
 PSP runs in the Windows app only for now, because its emulator needs multi-threading that Android's web view doesn't allow.
 

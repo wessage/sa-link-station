@@ -11,6 +11,10 @@ const start = (t = 'Start') => ({ i: 3, t });
 
 // face layouts: x/y are button centres in units (one unit = one button plus the gap)
 const TWO = (lb, la, cb, ca) => [b(0, lb, 0, 0.42, cb), b(8, la, 1, 0, ca)];
+// Arcade games run on one of two emulators; each game can use either (see "Emulator" under Your games)
+const ARCADE_CORES = [['arcade', 'FinalBurn Neo'], ['mame2003_plus', 'MAME 2003-Plus']];
+const ARCADE_PAD = { left: ['dpad'], face: [b(0, '1', 0, 0.7, SUN), b(8, '2', 1, 0.45, CORAL), b(11, '3', 2, 0.2, MINT), b(1, '4', 0, -0.32, GREY, 0.85), b(9, '5', 1, -0.57, GREY, 0.85), b(10, '6', 2, -0.82, GREY, 0.85)],
+  center: [{ i: 2, t: 'Coin' }, { i: 3, t: 'Start' }] };
 const DIAMOND = (top, left, right, bottom, colors) => [
   b(top.i, top.t, 0.8, 0, colors && colors[0]), b(left.i, left.t, 0, 0.8, colors && colors[1]),
   b(right.i, right.t, 1.6, 0.8, colors && colors[2]), b(bottom.i, bottom.t, 0.8, 1.6, colors && colors[3])];
@@ -76,9 +80,12 @@ const CONSOLES = [
   { id: '3do', name: '3DO', full: '3DO Interactive Multiplayer', short: '3DO', core: '3do', color: '#c3c8d4', ext: ['iso', 'cue', 'chd', 'zip'], aspect: 4 / 3,
     pad: { left: ['dpad'], face: [b(1, 'A', 0, 0.8, GREY), b(0, 'B', 1, 0.4, GREY), b(8, 'C', 2, 0, GREY)], shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [{ i: 2, t: 'Stop' }, { i: 3, t: 'Play' }] },
     bios: [{ f: 'panafz10.bin', d: '3DO BIOS', req: true }] },
-  { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3, note: 'Keep the arcade zip file name unchanged',
-    pad: { left: ['dpad'], face: [b(0, '1', 0, 0.7, SUN), b(8, '2', 1, 0.45, CORAL), b(11, '3', 2, 0.2, MINT), b(1, '4', 0, -0.32, GREY, 0.85), b(9, '5', 1, -0.57, GREY, 0.85), b(10, '6', 2, -0.82, GREY, 0.85)],
-      center: [{ i: 2, t: 'Coin' }, start()] } },
+  { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3,
+    note: 'Keep the arcade zip file name unchanged (for example ssprint.zip). If a game doesn’t start, switch it to MAME 2003-Plus under Your games',
+    cores: ARCADE_CORES, pad: ARCADE_PAD },
+  { id: 'mame', name: 'MAME', full: 'Arcade (MAME 2003-Plus)', short: 'MAME', core: 'mame2003_plus', color: '#9fd8ff', ext: ['zip', '7z'], aspect: 4 / 3,
+    note: 'Keep the zip file name unchanged (for example ssprint.zip). MAME 2003-Plus is built on MAME 0.78, so very new romsets may be missing files. If a game doesn’t start, switch it to FinalBurn Neo under Your games',
+    cores: ARCADE_CORES, pad: ARCADE_PAD },
 ];
 
 // Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:

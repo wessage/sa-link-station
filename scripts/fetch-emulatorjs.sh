@@ -6,7 +6,7 @@ VER="${EJS_VERSION:-4.2.3}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/www/ejs"
 TMP="$(mktemp -d)"
-CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo"
+CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo mame2003_plus"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 echo "== EmulatorJS $VER release assets"

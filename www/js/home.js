@@ -199,6 +199,19 @@ function gameRow(g, av) {
   const t = el('div', 't', g.title);
   if (g.freeId) t.append(el('span', 'tag free', 'Free'));
   info.append(t, el('div', 'm', meta.join(', ')));
+  const c = consoleById(g.console);
+  if (c && c.cores) { // arcade: pick which emulator runs this game
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Emulator'), sel);
+    for (const [v, n] of c.cores) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = g.core || c.core;
+    sel.addEventListener('change', async () => {
+      g.core = sel.value === c.core ? undefined : sel.value;
+      await DB.put('games', g);
+      toast(`${g.title} will run on ${sel.options[sel.selectedIndex].text}`);
+    });
+    info.append(lab);
+  }
   const acts = el('div', 'acts');
   const p = btn('play', s.auto ? 'Resume' : 'Play', () => play(g.id, !!s.auto));
   p.disabled = !av.ok; if (!av.ok) p.title = av.long;
