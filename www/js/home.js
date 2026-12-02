@@ -17,7 +17,7 @@ const badge = (c) => { const b = el('span', 'cbadge', c ? c.short : '?'); if (c)
 // ---------- which consoles can run here ----------
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 function availability(c) {
-  if (c.soon) return { ok: false, why: 'Setup only', long: `SA LINK STATION can’t run ${c.name} games yet. You can set it up now and add games, and they’ll be ready when support arrives` };
+  if (c.soon) return { ok: false, why: 'Setup only', long: `SA LINK STATION can’t run ${c.name} games. They need a native emulator app with direct access to the graphics chip, which doesn’t exist in the form this app uses. Your files stay here in case that changes` };
   if (BUILD.ejs) {
     if (c.threads && !isolated) return { ok: false, why: 'Windows app only', long: 'Plays in the Windows app' };
     return { ok: true };
@@ -191,6 +191,11 @@ function renderGames() {
   }
   for (const g of list) box.append(gameRow(g, av));
 }
+// a game on a console that can't run here says why when tapped, instead of a dead grey button
+function playButton(id, resume, av) {
+  if (av.ok) return btn('play', resume ? 'Resume' : 'Play', () => play(id, resume));
+  return btn('ghost', av.why === 'Setup only' ? 'Can’t play yet' : av.why, () => toast(av.long + '.'));
+}
 function gameRow(g, av) {
   const s = stats.get(g.id) || {};
   const row = el('div', 'game'), th = el('div', 'th'), info = el('div');
@@ -215,9 +220,7 @@ function gameRow(g, av) {
     info.append(lab);
   }
   const acts = el('div', 'acts');
-  const p = btn('play', s.auto ? 'Resume' : 'Play', () => play(g.id, !!s.auto));
-  p.disabled = !av.ok; if (!av.ok) p.title = av.long;
-  acts.append(p);
+  acts.append(playButton(g.id, !!s.auto, av));
   if (s.auto && av.ok) acts.append(btn('ghost', 'Restart', () => play(g.id, false)));
   const rm = btn('rm', '✕', async () => {
     if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = 'Remove'; setTimeout(() => { rm.classList.remove('armed'); rm.textContent = '✕'; }, 2500); return; }
@@ -475,9 +478,7 @@ function renderSearch() {
     info.style.cursor = 'pointer';
     info.addEventListener('click', () => { closeSearch(); select(c.id, true); });
     const acts = el('div', 'acts');
-    const p = btn('play', s.auto ? 'Resume' : 'Play', () => play(e.id, !!s.auto));
-    p.disabled = !av.ok; if (!av.ok) p.title = av.long;
-    acts.append(p);
+    acts.append(playButton(e.id, !!s.auto, av));
     if (e.src === 'free' && !e.f.builtin && !e.added) { const a = btn('ghost', 'Add', () => addFree(e.f, a).then(renderSearch)); acts.append(a); }
     row.append(th, info, acts); box.append(row);
   }
