@@ -8,7 +8,7 @@
     "webContentsDebuggingEnabled": true
   },
   "server": {
-    "url": "https://wessage.github.io/sa-link-station/",
-    "errorPath": "offline.html"
+    "hostname": "wessage.github.io",
+    "androidScheme": "https"
   }
 }

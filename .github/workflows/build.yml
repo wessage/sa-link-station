@@ -15,6 +15,9 @@ concurrency:
 
 env:
   EJS_VERSION: 4.2.3
+  # Raise when the Android shell changes (capacitor.config.json, android-src/). Phones then get a
+  # "needs a new app install" prompt instead of a downloaded update.
+  NATIVE_VERSION: 2
   BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
@@ -31,12 +34,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/fetch-free-games.sh
+      - name: Store the fonts for offline use
+        run: node scripts/fetch-fonts.js
+      - name: List this build's files for updates and offline saving
+        run: node scripts/make-update-manifest.js
       - uses: actions/upload-artifact@v4
         with:
           name: www
           path: www
           retention-days: 3
-      - name: Publish the live app to GitHub Pages (Android loads this, so it updates itself)
+      - name: Publish the web app to GitHub Pages (Android downloads its updates from here)
         run: |
           node scripts/set-build.js web
           cp -r www /tmp/site && touch /tmp/site/.nojekyll && cd /tmp/site
@@ -98,6 +105,8 @@ jobs:
         run: |
           node scripts/set-build.js android
           npx cap add android
+          # answer the service worker's requests from the built-in files too (see android-src/MainActivity.java)
+          cp android-src/MainActivity.java android/app/src/main/java/com/wessage/salinkstation/MainActivity.java
           sed -i "s/versionCode 1$/versionCode ${BUILD_NUMBER}/; s/versionName \"1.0\"/versionName \"1.0.${BUILD_NUMBER}\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
           node scripts/make-icons.js android/app/src/main/res

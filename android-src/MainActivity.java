@@ -1,0 +1,35 @@
+package com.wessage.salinkstation;
+
+import android.os.Build;
+import android.os.Bundle;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import com.getcapacitor.BridgeActivity;
+
+// Copied over Capacitor's default MainActivity during the build (see .github/workflows/build.yml).
+// Requests made by the service worker (www/sw.js) are answered from the files built into the app,
+// the same way the page's own requests are. That lets downloaded updates sit on top of the built-in copy.
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                        try {
+                            return getBridge().getLocalServer().shouldInterceptRequest(request);
+                        } catch (Exception e) {
+                            return null;
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                // No service worker support: the app still runs offline from its built-in files.
+            }
+        }
+    }
+}

@@ -9,6 +9,13 @@ Get the newest **SA-LINK-STATION.apk** (Android) or **SA-LINK-STATION-Setup.exe*
 - **Android:** open the APK on your phone and allow installs from your browser when asked.
 - **Windows:** run the setup file. The app isn't code-signed, so Windows may show a blue warning: choose **More info**, then **Run anyway**.
 
+## Offline play and updates
+
+- **Android and Windows apps:** every emulator and free game is built in, so they play without internet. Your games, saves and settings stay on the device.
+- **Android updates:** when online, the app checks for a newer build and downloads just the changed files in the background (`www/js/offline.js`, `www/sw.js`). Builds that change the emulators or the Android shell ask you to install the new APK instead; installing over the old one keeps everything.
+- **Windows updates** download and install by themselves.
+- **Browser:** pages you've opened work offline. **Offline > Save for offline** downloads every emulator and free game so every console plays without internet.
+
 ## Consoles
 
 NES, SNES, Nintendo 64, Game Boy / Color, Game Boy Advance, Nintendo DS, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, Saturn, PlayStation, TurboGrafx-16 / PC Engine, Neo Geo Pocket, Virtual Boy, Atari Lynx, WonderSwan, Atari 2600, Atari 7800, Jaguar, 3DO and arcade (FinalBurn Neo).

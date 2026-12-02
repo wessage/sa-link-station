@@ -5,3 +5,5 @@ www/ejs/
 *.log
 www/free/
 www/ejs-manifest.txt
+www/app-update.json
+www/fonts/

@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', 'www'), OUT = path.join(__dirname, '..', 'ci');
 fs.mkdirSync(OUT, { recursive: true });
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (p === '/') p = '/index.html';
   const f = path.join(ROOT, p);
@@ -79,6 +79,28 @@ const log = [];
     const p3 = await land.newPage();
     await p3.goto('http://localhost:8080/play.html#edit-psx'); await p3.waitForTimeout(1200); await p3.screenshot({ path: path.join(OUT, '13-edit-land.png') });
   } catch (e) { log.push('[smoke error] ' + (e && e.stack || e)); }
+  // offline: save everything for offline use, cut the network, then play a free game
+  try {
+    const offCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const po = await offCtx.newPage();
+    po.on('pageerror', (e) => log.push('[offline pageerror] ' + e.message));
+    await po.goto('http://localhost:8080/index.html'); await po.waitForTimeout(3000);
+    await po.click('#offBtn'); await po.waitForTimeout(300);
+    await po.locator('#offBody button', { hasText: 'Save for offline' }).click();
+    await po.waitForFunction(() => SALINK.offline.state.status !== 'saving', null, { timeout: 240000 }).catch(() => log.push('offline save timed out'));
+    log.push('offline save: ' + await po.evaluate(() => SALINK.offline.state.status + ' ' + (SALINK.offline.state.msg || '') + ' ' + JSON.stringify(SALINK.offline.state.progress)));
+    await po.screenshot({ path: path.join(OUT, '14-offline-saved.png') });
+    await offCtx.setOffline(true);
+    await po.goto('http://localhost:8080/index.html'); await po.waitForTimeout(2000);
+    log.push('offline home consoles: ' + await po.locator('.cart').count());
+    await po.goto('http://localhost:8080/play.html#free-libbet'); await po.waitForTimeout(5000);
+    const sb = po.locator('#game [class*="start"]').first();
+    if (await sb.count()) await sb.click({ force: true }).catch(() => {});
+    await po.waitForTimeout(9000);
+    await po.screenshot({ path: path.join(OUT, '15-offline-play.png') });
+    log.push('offline free game libbet: started=' + await po.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started)));
+    await offCtx.close();
+  } catch (e) { log.push('offline test error: ' + e.message); }
   await browser.close(); server.close();
   const manifest = fs.existsSync(path.join(ROOT, 'ejs-manifest.txt')) ? fs.readFileSync(path.join(ROOT, 'ejs-manifest.txt'), 'utf8') : '(no manifest)';
   fs.writeFileSync(path.join(OUT, 'report.md'), `# Build ${process.env.BUILD_NUMBER || ''}\n\n## Browser log\n\n\`\`\`\n${log.join('\n')}\n\`\`\`\n\n## EmulatorJS files\n\n\`\`\`\n${manifest}\n\`\`\`\n`);

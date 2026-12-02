@@ -446,6 +446,7 @@ function openSheet(id) {
   if (id === 'conSheet') renderConsoleManager();
   if (id === 'styleSheet') { renderThemes(); renderPlugins(); }
   if (id === 'setSheet') renderControls();
+  if (id === 'offSheet' && S.offline) S.offline.render();
   $('#' + id).classList.add('open'); $('#scrim').classList.add('on');
 }
 function closeSheets() { for (const s of document.querySelectorAll('.sheet.open')) s.classList.remove('open'); $('#scrim').classList.remove('on'); }
@@ -453,6 +454,7 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 $('#scrim').addEventListener('click', closeSheets);
 $('#styleBtn').addEventListener('click', () => openSheet('styleSheet'));
 $('#setBtn').addEventListener('click', () => openSheet('setSheet'));
+$('#offBtn').addEventListener('click', () => openSheet('offSheet'));
 $('#backBtn').addEventListener('click', () => $('#detail').classList.remove('open'));
 
 // ---------- console manager ----------

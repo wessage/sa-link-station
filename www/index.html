@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SA LINK STATION</title>
 <link rel="icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1d6463">
 <link rel="stylesheet" href="css/app.css">
 <style>
 /* ---------- page frame ---------- */
@@ -151,6 +151,10 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .rowbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .chk{display:flex;align-items:center;gap:10px;font-weight:600;min-height:44px}
 .chk input{width:22px;height:22px;accent-color:var(--sun)}
+.obar{height:10px;border-radius:5px;background:rgba(0,0,0,.3);overflow:hidden;margin:8px 0 4px}
+.obar span{display:block;height:100%;background:var(--mint);transition:width .2s}
+.tb.dot{position:relative}
+.tb.dot::after{content:"";position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 2px var(--wall,#1d6463)}
 
 @media(max-width:900px){
   .cols{grid-template-columns:minmax(0,1fr)}
@@ -170,6 +174,7 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
     <button class="slot-search" id="searchOpen" type="button" aria-label="Search all games"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search every game on every console</span><kbd>/</kbd></button>
     <div class="topacts">
       <button class="tb" id="styleBtn" type="button" aria-label="Style and plugins"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.2-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span>Style</span></button>
+      <button class="tb" id="offBtn" type="button" aria-label="Offline play and updates"><svg viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/><path d="M9 13l2 2 4-4"/></svg><span>Offline</span></button>
       <button class="tb" id="setBtn" type="button" aria-label="Controls"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg><span>Controls</span></button>
     </div>
   </header>
@@ -284,6 +289,13 @@ salink.on('press', () =&gt; { n++; salink.overlay(n + ' presses'); if (n % 50 ==
   </details>
 </div>
 
+<!-- offline play and updates -->
+<div class="sheet wide" id="offSheet" role="dialog" aria-label="Offline play">
+  <button class="tb x" type="button" data-close aria-label="Close">✕</button>
+  <h2>Offline play</h2>
+  <div id="offBody"></div>
+</div>
+
 <!-- controls -->
 <div class="sheet wide" id="setSheet" role="dialog" aria-label="Controls">
   <button class="tb x" type="button" data-close aria-label="Close">✕</button>
@@ -321,5 +333,6 @@ salink.on('press', () =&gt; { n++; salink.overlay(n + ' presses'); if (n % 50 ==
 <script src="js/controller.js"></script>
 <script src="js/native/demo-rom.js"></script>
 <script src="js/home.js"></script>
+<script src="js/offline.js"></script>
 </body>
 </html>
