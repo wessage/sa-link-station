@@ -24,6 +24,8 @@ Several consoles have more than one emulator (NES, N64, DS, PlayStation, Master 
 
 PSP runs in the Windows app only for now, because its emulator needs multi-threading that Android's web view doesn't allow.
 
+**Switch, GameCube and Wii on Android** open in emulator apps installed on the phone: Switch games in Citron (Eden, Sudachi and yuzu work too), GameCube and Wii games in Dolphin. Add the game from your phone's storage; it stays there, and SA LINK STATION hands it to the emulator when you tap Play (`android-src/ExternalPlayPlugin.java`). Keys and firmware are set up inside the emulator app.
+
 **Add console** on the shelf also lists GameCube, Wii, Wii U, Switch, PlayStation 2, PlayStation 3, Dreamcast, 3DS and Xbox. They can't run games yet: you can add them, import games, BIOS, firmware and keys, and they're ready for when an emulator is wired in (see `EXTRA` in `www/js/consoles.js`). Any console can be hidden from the shelf.
 
 ## Games and system files

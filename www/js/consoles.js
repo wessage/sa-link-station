@@ -109,21 +109,29 @@ const CONSOLES = [
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
 ];
 
+// Android: emulator apps on the phone that some systems hand their games to (android-src/ExternalPlayPlugin.java).
+// yuzu-based Switch emulators take a game through the NFC intent their game screen listens for, as frontends like ES-DE do.
+const YUZU_LIKE = (name, pkg) => ({ name, package: pkg, action: 'android.nfc.action.TECH_DISCOVERED' });
+const SWITCH_APPS = { app: 'Citron', targets: [YUZU_LIKE('Citron', 'org.citron.citron_emu'), { name: 'Citron', package: 'org.citron.citron_emu', action: 'android.intent.action.VIEW' },
+  YUZU_LIKE('Eden', 'dev.eden.eden_emulator'), YUZU_LIKE('Sudachi', 'org.sudachi.sudachi_emu'), YUZU_LIKE('yuzu', 'org.yuzu.yuzu_emu')] };
+const DOLPHIN = { app: 'Dolphin', site: 'https://dolphin-emu.org/download/', targets: [{ name: 'Dolphin', package: 'org.dolphinemu.dolphinemu',
+  activity: 'org.dolphinemu.dolphinemu.ui.main.MainActivity', action: 'android.intent.action.MAIN', category: 'android.intent.category.LAUNCHER', extra: 'AutoStartFile' }] };
+
 // Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:
 // you can set them up, import games and system files, and they'll be ready when a core is wired in
 // (set `core` to an EmulatorJS core name or connect another runtime in play.js).
 const EXTRA = [
-  { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true,
+  { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true, external: DOLPHIN,
     pad: { left: ['stick', 'dpad'], face: [b(8, 'A', 0.7, 0.9, MINT, 1.3), b(0, 'B', -0.35, 1.45, CORAL, 0.8), b(9, 'X', 1.75, 0.55, GREY, 0.8), b(1, 'Y', 0.55, -0.25, GREY, 0.8)],
       shoulders: [{ i: 12, t: 'L' }, { i: 11, t: 'Z' }, { i: 13, t: 'R' }], center: [start()] },
     bios: [{ f: 'IPL.bin', d: 'Boot menu from your console (2 MB). A zip or rar with USA, EUR and JAP copies works too', type: 'BIOS', size: 2097152 }] },
-  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true,
+  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true, external: DOLPHIN,
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'x' }, { i: 1, t: 'y' }, { i: 8, t: 'a' }, { i: 0, t: 'b' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), { i: 14, t: 'Home' }, start('+')] },
     bios: [{ f: 'NAND backup folder', d: 'System menu and saves from your console', type: 'Firmware', folder: true }] },
   { id: 'wiiu', name: 'Wii U', full: 'Nintendo Wii U', short: 'WIIU', color: '#7fd0ff', ext: ['wua', 'wud', 'wux', 'rpx', 'iso'], aspect: 16 / 9, soon: true,
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), start('+')] },
     bios: [{ f: 'keys.txt', d: 'Disc keys for .wud and .wux files', type: 'Keys' }, { f: 'otp.bin', d: 'From your console', type: 'Keys' }, { f: 'seeprom.bin', d: 'From your console', type: 'Keys' }] },
-  { id: 'switch', name: 'Switch', full: 'Nintendo Switch', short: 'NSW', color: '#ff6b6b', ext: ['nsp', 'xci', 'nca', 'nro', 'nso'], aspect: 16 / 9, soon: true,
+  { id: 'switch', name: 'Switch', full: 'Nintendo Switch', short: 'NSW', color: '#ff6b6b', ext: ['nsp', 'xci', 'nca', 'nro', 'nso'], aspect: 16 / 9, soon: true, external: SWITCH_APPS,
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), start('+')] },
     bios: [{ f: 'prod.keys', d: 'From your own console', type: 'Keys', req: true }, { f: 'title.keys', d: 'From your own console', type: 'Keys' },
       { f: 'Firmware folder', d: 'System firmware from your console', type: 'Firmware', folder: true }] },

@@ -244,6 +244,14 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 <div class="drop" id="drop" hidden></div>
 <div class="scrim" id="scrim"></div>
 
+<!-- short messages with actions -->
+<div class="sheet" id="infoSheet" role="dialog" aria-labelledby="infoTitle">
+  <button class="tb x" type="button" data-close aria-label="Close">✕</button>
+  <h2 id="infoTitle"></h2>
+  <p id="infoText"></p>
+  <div class="rowbtns" id="infoBtns"></div>
+</div>
+
 <!-- console manager -->
 <div class="sheet wide" id="conSheet" role="dialog" aria-label="Consoles">
   <button class="tb x" type="button" data-close aria-label="Close">✕</button>
@@ -335,6 +343,7 @@ salink.on('press', () =&gt; { n++; salink.overlay(n + ' presses'); if (n % 50 ==
 <script src="js/gamepad.js"></script>
 <script src="js/controller.js"></script>
 <script src="js/native/demo-rom.js"></script>
+<script src="js/external.js"></script>
 <script src="js/home.js"></script>
 <script src="js/offline.js"></script>
 </body>

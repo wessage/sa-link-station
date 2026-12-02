@@ -16,7 +16,9 @@ const badge = (c) => { const b = el('span', 'cbadge', c ? c.short : '?'); if (c)
 
 // ---------- which consoles can run here ----------
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
+const externalOn = (c) => !!(c && c.external && S.external && S.external.native);
 function availability(c) {
+  if (c.soon && externalOn(c)) return { ok: true, external: true, why: 'Plays in ' + c.external.app, long: `${c.name} games open in ${c.external.app}, a separate emulator app on your phone` };
   if (c.soon) return { ok: false, why: 'Setup only', long: `SA LINK STATION can’t run ${c.name} games. They need a native emulator app with direct access to the graphics chip, which doesn’t exist in the form this app uses. Your files stay here in case that changes` };
   if (BUILD.ejs) {
     if (c.threads && !isolated) return { ok: false, why: 'Windows app only', long: 'Plays in the Windows app' };
@@ -26,7 +28,7 @@ function availability(c) {
   if (c.threads) return { ok: false, why: 'Windows app only', long: 'Plays in the Windows app' };
   return { ok: false, why: 'Needs the app', long: 'Plays in the Android and Windows app' };
 }
-const statusOf = (c) => { const av = availability(c); return av.ok ? ['ok', 'Plays here'] : c.soon ? ['soon', 'Setup only'] : ['opt', av.why]; };
+const statusOf = (c) => { const av = availability(c); return av.ok ? ['ok', av.external ? av.why : 'Plays here'] : c.soon ? ['soon', 'Setup only'] : ['opt', av.why]; };
 
 // ---------- data ----------
 const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', builtin: true, author: 'SA LINK STATION', kind: 'Demo',
@@ -50,10 +52,52 @@ const gamesFor = (id) => games.filter((g) => g.console === id).sort((a, b) => la
 const lastPlayed = (g) => { const s = stats.get(g.id); return (s && s.played) || g.played || 0; };
 
 function play(id, resume) {
+  const g = games.find((x) => x.id === id);
+  if (g && externalOn(consoleById(g.console))) { playExternal(g); return; }
   store.set('resume', resume ? id : '');
   store.set('play', id);
   location.href = 'play.html#' + id;
 }
+// ---------- games that open in another emulator app (Android) ----------
+function info(title, text, buttons) {
+  $('#infoTitle').textContent = title; $('#infoText').textContent = text;
+  const box = $('#infoBtns'); box.textContent = '';
+  for (const b of buttons || []) box.append(btn(b.go ? 'mini go' : 'mini', b.label, () => { closeSheets(); if (b.on) b.on(); }));
+  openSheet('infoSheet');
+}
+function notInstalled(c) {
+  const x = c.external;
+  info(`${x.app} isn’t installed`, `${c.name} games play in ${x.app}, a free emulator app. Install ${x.app}${x.site ? '' : ' from its official website'}, open it once to set it up${c.id === 'switch' ? ' (it asks for your prod.keys and firmware)' : ''}, then come back and tap Play.`,
+    x.site ? [{ label: `Get ${x.app}`, go: true, on: () => { location.href = x.site; } }, { label: 'Close' }] : [{ label: 'OK', go: true }]);
+}
+async function playExternal(g) {
+  const c = consoleById(g.console), x = c.external;
+  if (!g.uri) { // added before Citron/Dolphin support: the copy lives inside SA LINK STATION, where other apps can't read it
+    info(`Add ${g.title} again`, `This copy is stored inside SA LINK STATION, and ${x.app} can’t open files from here. Remove it${g.size ? ` to free ${sizeText(g.size)}` : ''}, then tap Add games and pick the game from your phone’s storage.`,
+      [{ label: 'Remove this copy', go: true, on: async () => { await DB.del('games', g.id); games = games.filter((y) => y.id !== g.id); refreshAll(); toast('Removed ' + g.title); } }, { label: 'Not now' }]);
+    return;
+  }
+  try {
+    const r = await S.external.launch(g.uri, x.targets);
+    const app = (x.targets.find((t) => t.package === (r && r.package)) || { name: x.app }).name;
+    stats.update(g.id, { title: g.title, console: g.console, played: Date.now() });
+    toast(`Opening ${g.title} in ${app}`);
+  } catch (e) { notInstalled(c); }
+}
+async function addExternal(c) {
+  let r;
+  try { r = await S.external.pick(); } catch (e) { toast('Couldn’t open the file picker'); return; }
+  const list = (r && r.files) || [];
+  for (const f of list) {
+    const id = 'x' + hash(new TextEncoder().encode(f.uri), c.id.slice(0, 2)).replace(/[^a-z0-9]/gi, '');
+    const g = { id, console: c.id, title: cleanTitle(f.name || 'Game'), name: f.name, size: f.size > 0 ? f.size : 0, uri: f.uri, external: true, added: Date.now() };
+    await DB.put('games', g);
+    games = games.filter((x) => x.id !== id).concat(g);
+  }
+  refreshAll();
+  if (list.length) toast(list.length === 1 ? `Added ${cleanTitle(list[0].name || 'game')}. It stays in your phone’s storage.` : `Added ${list.length} games`);
+}
+
 async function thumbFor(id) { try { return await DB.get('saves', id + ':thumb'); } catch (e) { return null; } }
 function progressText(id) {
   const s = stats.get(id); if (!s || !s.played) return '';
@@ -158,8 +202,21 @@ function select(id, open) {
   for (const x of c.ext) fx.append(el('code', null, '.' + x));
   const av = availability(c), notes = [];
   if (!av.ok) notes.push(av.long + (c.soon ? '.' : '. You can add games now and they’ll be ready there.'));
+  if (av.external) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and ${c.external.app} opens them.`);
   if (c.note) notes.push(c.note + '.');
   $('#dWarn').hidden = !notes.length; $('#dWarn').textContent = notes.join(' ');
+  const tok = (select.tok = (select.tok || 0) + 1);
+  if (av.external) { // check the emulator app is there
+    const pkgs = [...new Set(c.external.targets.map((t) => t.package))];
+    S.external.installed(pkgs).then((found) => {
+      if (current !== c || select.tok !== tok) return;
+      const b = btn('small', found.length ? `Open ${(c.external.targets.find((t) => found.includes(t.package)) || {}).name || c.external.app}` : `Get ${c.external.app}`, () => {
+        if (found.length) S.external.open(found[0]).catch(() => notInstalled(c)); else notInstalled(c);
+      });
+      b.style.marginTop = '8px'; $('#dWarn').append(document.createElement('br'), b);
+    });
+  }
+  $('#addFolderBtn').hidden = !!av.external;
   $('#editLayout').href = 'play.html#edit-' + c.id;
   $('#hideConsole').textContent = c.extra ? 'Remove from shelf' : 'Hide from shelf';
   renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
@@ -202,6 +259,7 @@ function gameRow(g, av) {
   const row = el('div', 'game'), th = el('div', 'th'), info = el('div');
   thumbFor(g.id).then((t) => { if (typeof t === 'string' && t.startsWith('data:image/')) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
   const meta = [g.freeId ? kindOf(g) : sizeText(g.size || 0)];
+  if (externalOn(consoleById(g.console))) meta.push(g.uri ? `on your phone, opens in ${consoleById(g.console).external.app}` : 'stored inside this app: add it again to play');
   const pt = progressText(g.id); if (pt) meta.push(pt);
   if (s.auto) meta.push('progress saved');
   const t = el('div', 't', g.title);
@@ -253,7 +311,8 @@ function renderFiles() {
   const mine = files.filter((f) => f.console === current.id), slots = current.bios || [];
   const good = (bf) => slotFiles(mine, bf).filter((f) => !slotProblem(bf, f.size || 0));
   const missing = slots.filter((b) => b.req && !good(b).length), have = slots.filter((b) => good(b).length).length;
-  if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
+  if (externalOn(current)) sum.append(el('span', 'chip ok', 'In ' + current.external.app), el('span', null, `${current.external.app} keeps its own ${current.id === 'switch' ? 'keys and firmware' : 'system files'}: set them up in ${current.external.app} once. The files here aren’t used.`));
+  else if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
   else if (current.soon) sum.append(el('span', 'chip soon', 'Setup only'), el('span', null, `${have} of ${slots.length} system files added. They’ll be used when ${current.name} games can play here.`));
   else if (missing.length) sum.append(el('span', 'chip need', 'Missing'), el('span', null, `Still needed: ${missing.map((m) => m.f).join(', ')}`));
   else sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${have} of ${slots.length} system files added`));
@@ -402,6 +461,7 @@ async function addGames(list, fromFolder, c = current) {
   else if (fromFolder) toast(`No ${c.name} games in that folder. It takes ${c.ext.map((x) => '.' + x).join(', ')} files.`);
 }
 $('#addBtn').addEventListener('click', () => {
+  if (externalOn(current)) { addExternal(current); return; } // the game stays in the phone's storage
   const i = $('#file'); i.value = '';
   // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
   i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';

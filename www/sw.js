@@ -57,7 +57,8 @@ self.addEventListener('fetch', (e) => {
     if (!OVERLAY || url.searchParams.has('bundled') || /^ejs\//.test(p)) return; // built-in copy
     e.respondWith((async () => {
       const hit = await caches.match(keyOf(p), { cacheName: 'salink-app-' + OVERLAY });
-      return hit || fetch(req);
+      if (!hit) return fetch(req);
+      return /\.html$/.test(p) ? withBridge(hit, p) : hit;
     })());
     return;
   }
@@ -87,6 +88,19 @@ self.addEventListener('fetch', (e) => {
     }
   })());
 });
+
+// Capacitor puts its bridge script into the pages built into the app. Updated pages come from the cache
+// without it, so copy it across; otherwise features that talk to Android (opening Citron or Dolphin) stop.
+async function withBridge(res, p) {
+  try {
+    const [html, base] = await Promise.all([res.clone().text(), fetch(keyOf(p) + '?bundled=1').then((r) => r.text())]);
+    const h = base.indexOf('<head>'), m = base.indexOf('<meta', h);
+    if (h < 0 || m < 0) return res;
+    const bridge = base.slice(h + 6, m);
+    if (!/<script/i.test(bridge) || html.includes(bridge)) return res;
+    return new Response(html.replace('<head>', '<head>' + bridge), { status: 200, headers: res.headers });
+  } catch (err) { return res; }
+}
 
 // lets the Android app confirm that this worker can reach the built-in files before it uses updates
 async function probe(req) {
