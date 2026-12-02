@@ -17,19 +17,22 @@ function availability(c) {
   if (c.native) return { ok: true };
   return { ok: false, why: 'Needs the app', long: 'Plays in the Android and Windows app' };
 }
-const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', builtin: true, size: 65536 };
-let games = [], files = [], current = null, preview = null;
+const DEMO = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', builtin: true, author: 'SA LINK STATION', about: 'The demo cartridge that comes with the console.', license: 'free to share' };
+let games = [], files = [], free = [], current = null, preview = null;
 
 async function load() {
   games = (await DB.all('games')) || [];
   files = (await DB.all('files')) || [];
+  try { const r = await fetch('free/catalog.json'); if (r.ok) free = await r.json(); } catch (e) { free = []; }
+  if (!Array.isArray(free)) free = [];
 }
-const gamesFor = (id) => [...(id === 'segaMD' ? [DEMO] : []), ...games.filter((g) => g.console === id).sort((a, b) => (b.played || b.added) - (a.played || a.added))];
+const freeFor = (id) => [...(id === 'segaMD' ? [DEMO] : []), ...free.filter((g) => g.console === id)];
+const gamesFor = (id) => games.filter((g) => g.console === id).sort((a, b) => (b.played || b.added) - (a.played || a.added));
 
 function renderGrid() {
   const grid = $('#grid'); grid.textContent = '';
   for (const c of CONSOLES) {
-    const av = availability(c), n = gamesFor(c.id).length;
+    const av = availability(c), n = gamesFor(c.id).length + freeFor(c.id).length;
     const t = el('button', 'cart' + (av.ok ? '' : ' off')); t.type = 'button';
     t.style.setProperty('--c', c.color);
     t.setAttribute('aria-current', String(current && current.id === c.id));
@@ -55,14 +58,14 @@ function select(id, open) {
   if (!av.ok) notes.push(av.long + '. You can add games now and they’ll be ready there.');
   if (c.note) notes.push(c.note + '.');
   warn.hidden = !notes.length; warn.textContent = notes.join(' ');
-  renderGames(); renderFiles(); renderPreview(); renderGrid();
+  renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
   if (open) $('#detail').classList.add('open');
 }
 
 function renderGames() {
   const box = $('#games'); box.textContent = '';
   const list = gamesFor(current.id), av = availability(current);
-  if (!list.length) { box.append(el('div', 'empty', `No ${current.name} games yet. Tap Add games and pick game files from your phone or computer.`)); return; }
+  if (!list.length) { box.append(el('div', 'empty', `None yet. Tap Add games and pick ${current.name} game files from your phone or computer.`)); return; }
   for (const g of list) {
     const row = el('div', 'game');
     const info = el('div');
@@ -81,6 +84,35 @@ function renderGames() {
       acts.append(rm);
     }
     row.append(info, acts); box.append(row);
+  }
+}
+function renderFree() {
+  const box = $('#free'), head = $('#freeHead'), list = freeFor(current.id), av = availability(current);
+  box.textContent = ''; head.hidden = box.hidden = !list.length;
+  for (const g of list) {
+    const row = el('div', 'game');
+    const info = el('div');
+    const meta = el('div', 'm', `by ${g.author}, ${g.license}. `);
+    if (!g.builtin) { const lic = el('a', 'lic', 'License'); lic.href = 'free/licenses/' + encodeURIComponent(g.id) + '.txt'; lic.target = '_blank'; lic.rel = 'noopener'; meta.append(lic); }
+    info.append(el('div', 't', g.title), el('div', 'm', g.about), meta);
+    const acts = el('div', 'acts');
+    const p = el('button', 'play', 'Play'); p.type = 'button';
+    p.disabled = !av.ok; if (!av.ok) p.style.opacity = '.4';
+    p.addEventListener('click', () => play({ id: g.builtin ? g.id : 'free-' + g.id }));
+    acts.append(p); row.append(info, acts); box.append(row);
+  }
+}
+function renderFreeStrip() {
+  const box = $('#freeStrip'), wrap = $('#freeWrap');
+  box.textContent = '';
+  const all = [DEMO, ...free];
+  wrap.hidden = false;
+  for (const g of all) {
+    const c = consoleById(g.console); if (!c) continue;
+    const b = el('button', 'fcart'); b.type = 'button'; b.style.setProperty('--c', c.color);
+    b.append(el('span', 's', c.short), el('span', 'n', g.title));
+    b.addEventListener('click', () => select(c.id, true));
+    box.append(b);
   }
 }
 function play(g) {
@@ -200,6 +232,7 @@ addEventListener('hashchange', () => { const id = location.hash.slice(1); if (co
 
 (async () => {
   await load();
+  renderFreeStrip();
   const want = location.hash.slice(1);
   const c = consoleById(want) || consoleById(SALINK.store.get('console', 'segaMD')) || CONSOLES[0];
   select(c.id, !!consoleById(want) && matchMedia('(max-width:900px)').matches && !!want);

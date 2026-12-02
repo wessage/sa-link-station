@@ -27,6 +27,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/fetch-emulatorjs.sh
+      - name: Download free-to-share games
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch-free-games.sh
       - uses: actions/upload-artifact@v4
         with:
           name: www

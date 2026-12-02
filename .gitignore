@@ -3,3 +3,5 @@ android/
 dist/
 www/ejs/
 *.log
+www/free/
+www/ejs-manifest.txt

@@ -248,6 +248,12 @@ document.addEventListener('visibilitychange', () => {
     const bin = atob((await loadScript('js/native/demo-rom.js'), window.NOVA_DEMO_ROM)), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     game = { id: 'starlight', console: 'segaMD', title: 'Starlight demo', name: 'starlight.md', blob: new Blob([bytes]) };
+  } else if (id.startsWith('free-')) {
+    try {
+      const cat = await (await fetch('free/catalog.json')).json();
+      const f = cat.find((x) => 'free-' + x.id === id);
+      if (f) game = { id, console: f.console, title: f.title, name: f.file, blob: await (await fetch('free/' + f.file)).blob(), free: true };
+    } catch (e) { game = null; }
   } else game = await DB.get('games', id);
   if (!game) { message('Game not found', 'It may have been removed from this device.', [{ label: 'Back to games', href: 'index.html' }]); return; }
   con = consoleById(game.console);
@@ -260,7 +266,7 @@ document.addEventListener('visibilitychange', () => {
   $('#padwrap').hidden = !!s.hidePad;
   ctl = new Controller($('#pad'), con.pad, s, (i, v) => engine && engine.input(i, v));
   fit();
-  game.played = Date.now(); if (id !== 'starlight') DB.put('games', game);
+  game.played = Date.now(); if (id !== 'starlight' && !game.free) DB.put('games', game);
 
   const canEjs = BUILD.ejs && !(con.threads && !isolated);
   if (!canEjs && !(con.native && !BUILD.ejs)) {

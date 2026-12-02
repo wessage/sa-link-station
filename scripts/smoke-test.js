@@ -35,6 +35,22 @@ const log = [];
     await page.screenshot({ path: path.join(OUT, '4-after-right.png') });
     const started = await page.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started));
     log.push('EJS started: ' + started);
+    let cat = []; try { cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'free', 'catalog.json'), 'utf8')); } catch (e) { log.push('no free catalog'); }
+    for (const g of cat) {
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => log.push(`[${g.id} pageerror] ` + e.message));
+      pg.on('response', (r) => { if (r.status() >= 400) log.push(`[${g.id} http ${r.status()}] ${r.url()}`); });
+      await pg.goto('http://localhost:8080/play.html#free-' + g.id); await pg.waitForTimeout(5000);
+      const sb = pg.locator('#game [class*="start"]').first();
+      if (await sb.count()) await sb.click({ force: true }).catch(() => {});
+      await pg.waitForTimeout(9000);
+      const sp = pg.locator('.cb', { hasText: 'Start' }).first();
+      if (await sp.count()) { await sp.dispatchEvent('pointerdown', { pointerId: 9, clientX: 0, clientY: 0 }).catch(() => {}); }
+      await pg.waitForTimeout(3000);
+      await pg.screenshot({ path: path.join(OUT, `6-free-${g.id}.png`) });
+      log.push(`free game ${g.id}: started=${await pg.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started))}`);
+      await pg.close();
+    }
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const p2 = await phone.newPage();
     for (const id of ['n64', 'snes', 'psx']) { await p2.goto('http://localhost:8080/index.html#' + id); await p2.waitForTimeout(1200); await p2.screenshot({ path: path.join(OUT, `5-${id}-phone.png`), fullPage: true }); }

@@ -1,0 +1,20 @@
+[
+  { "id": "ucity", "console": "gb", "title": "µCity", "author": "Antonio Niño Díaz", "about": "Build and run a whole city on the Game Boy Color.",
+    "repo": "AntonioND/ucity", "patterns": ["ucity.gbc", "*.gbc", "*.zip"], "ext": "gbc",
+    "license": "Code GPL-3.0 or later; graphics and music CC BY-SA 4.0", "source": "https://github.com/AntonioND/ucity" },
+  { "id": "libbet", "console": "gb", "title": "Libbet and the Magic Floor", "author": "Damian Yerrick", "about": "Roll across every tile of the floor exactly once.",
+    "repo": "pinobatch/libbet", "patterns": ["*.gb", "*.zip"], "ext": "gb",
+    "license": "zlib License", "source": "https://github.com/pinobatch/libbet" },
+  { "id": "supertiltbro", "console": "nes", "title": "Super Tilt Bro.", "author": "Sylvain Gadrat", "about": "A platform fighter for one or two players.",
+    "repo": "sgadrat/super-tilt-bro", "patterns": ["*.nes", "*.zip"], "ext": "nes",
+    "license": "WTFPL", "source": "https://github.com/sgadrat/super-tilt-bro" },
+  { "id": "quantumburst", "console": "segaMD", "title": "Quantum Burst", "author": "devpow112", "about": "A bullet-hell space shooter.",
+    "repo": "devpow112/quantum-burst", "patterns": ["*.bin", "*.md", "*.zip"], "ext": "bin",
+    "license": "MIT License", "source": "https://github.com/devpow112/quantum-burst" },
+  { "id": "nucularscience", "console": "gba", "title": "Nucular Science", "author": "LiquidFenrir", "about": "A GBA Jam 2021 game.",
+    "repo": "LiquidFenrir/NucularScience", "patterns": ["*.gba", "*.zip"], "ext": "gba",
+    "license": "zlib License (code and assets)", "source": "https://github.com/LiquidFenrir/NucularScience" },
+  { "id": "butanofighter", "console": "gba", "title": "Butano Fighter", "author": "Gustavo Valiente", "about": "Stay alive while you shoot at everything that moves.",
+    "repo": "GValiente/butano", "patterns": ["*fighter*.gba", "*fighter*.zip"], "ext": "gba",
+    "license": "Code zlib; assets CC BY-NC-SA 4.0", "source": "https://github.com/GValiente/butano" }
+]
