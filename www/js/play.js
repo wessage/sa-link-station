@@ -86,8 +86,13 @@ function ejsEngine() {
         let r = call((g) => g.screenshot && g.screenshot());
         if (r && r.then) r = await r;
         if (r instanceof Uint8Array || r instanceof Blob) return await shrink(r instanceof Blob ? r : new Blob([r], { type: 'image/png' }));
-      } catch (e) { /* no thumbnail */ }
-      return '';
+      } catch (e) { /* try the canvas instead */ }
+      try { // fall back to copying the core's canvas
+        const cv = document.querySelector('#game canvas'); if (!cv || !cv.width) return '';
+        const c = document.createElement('canvas'); c.width = 160; c.height = Math.round(160 * cv.height / cv.width) || 120;
+        c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.72);
+      } catch (e) { return ''; }
     },
     flush() { call((g) => g.saveSaveFiles && g.saveSaveFiles()); },
     setVolume(v) { try { window.EJS_emulator && window.EJS_emulator.setVolume && window.EJS_emulator.setVolume(v); } catch (e) { /* ignore */ } },

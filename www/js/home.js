@@ -68,7 +68,7 @@ async function renderContinue() {
     const card = btn('ccard glass', null, () => play(id, !!s.auto));
     const shot = el('span', 'shot');
     const th = await thumbFor(id);
-    if (th) shot.style.backgroundImage = `url("${String(th).replace(/["\\]/g, '')}")`; else shot.append(el('span', null, c ? c.name : ''));
+    if (typeof th === 'string' && th.startsWith('data:image/')) shot.style.backgroundImage = `url("${String(th).replace(/["\\]/g, '')}")`; else shot.append(el('span', null, c ? c.name : ''));
     shot.append(badge(c), el('span', 'go', s.auto ? 'Resume' : 'Play'));
     const info = el('span', 'info');
     info.append(el('span', 't', s.title || id), el('span', 'm', progressText(id)));
@@ -192,7 +192,7 @@ function renderGames() {
 function gameRow(g, av) {
   const s = stats.get(g.id) || {};
   const row = el('div', 'game'), th = el('div', 'th'), info = el('div');
-  thumbFor(g.id).then((t) => { if (t) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
+  thumbFor(g.id).then((t) => { if (typeof t === 'string' && t.startsWith('data:image/')) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
   const meta = [g.freeId ? kindOf(g) : sizeText(g.size || 0)];
   const pt = progressText(g.id); if (pt) meta.push(pt);
   if (s.auto) meta.push('progress saved');
