@@ -97,6 +97,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Gradle's downloads are kept between builds: Maven Central turns busy runners away (429 Too Many Requests)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-cap7-${{ github.run_id }}
+          restore-keys: gradle-cap7-
       - name: Install Capacitor
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -120,7 +128,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ~/.android && cp ../signing/debug.keystore ~/.android/debug.keystore
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../ci-android/build.log
+          for try in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace > ../ci-android/build.log 2>&1; then break; fi
+            # a refused download is worth another go; a real build error isn't
+            if [ "$try" = 3 ] || ! grep -qE "status code 429|Could not GET|Read timed out|Connection reset" ../ci-android/build.log; then
+              grep -nE "error:|What went wrong" -A3 ../ci-android/build.log | head -80; exit 1
+            fi
+            echo "Download refused, trying again in $((try * 60)) seconds"; sleep $((try * 60))
+          done
+          tail -5 ../ci-android/build.log
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "lib/|assets/os/" | tee -a ../ci-android/salinkos.txt
       - name: Publish the Android report to the ci-android branch
         if: always()
