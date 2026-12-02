@@ -6,7 +6,7 @@ VER="${EJS_VERSION:-4.2.3}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/www/ejs"
 TMP="$(mktemp -d)"
-CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds azahar genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo"
+CORES="fceumm snes9x mupen64plus_next gambatte mgba melonds genesis_plus_gx smsplus picodrive yabause pcsx_rearmed ppsspp mednafen_pce mednafen_ngp beetle_vb handy mednafen_wswan stella2014 prosystem virtualjaguar opera fbneo"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 echo "== EmulatorJS $VER release assets"
@@ -33,18 +33,18 @@ for f in loader.js emulator.min.js emulator.min.css version.json compression/ext
 done
 for c in $CORES; do
   [ -f "$OUT/cores/$c-wasm.data" ] || get "cores/$c-wasm.data" || echo "missing core: $c"
-  case "$c" in ppsspp|azahar) [ -f "$OUT/cores/$c-thread-wasm.data" ] || get "cores/$c-thread-wasm.data" || true ;; esac
+  [ -f "$OUT/cores/$c-legacy-wasm.data" ] || get "cores/$c-legacy-wasm.data" || true
+  case "$c" in ppsspp) [ -f "$OUT/cores/$c-thread-wasm.data" ] || get "cores/$c-thread-wasm.data" || true ;; esac
   [ -f "$OUT/cores/reports/$c.json" ] || get "cores/reports/$c.json" || true
 done
 
-# keep only the cores the app uses, and drop WebGL1 fallbacks to keep the app smaller
+# keep only the cores the app uses (WebGL1 'legacy' builds stay for older phones)
 if [ -d "$OUT/cores" ]; then
   for f in "$OUT"/cores/*; do
     n="$(basename "$f")"; keep=0
     [ -d "$f" ] && keep=1
     for c in $CORES; do case "$n" in "$c"-*|"$c".*) keep=1 ;; esac; done
-    case "$n" in *legacy*) keep=0 ;; esac
-    case "$n" in *thread*) case "$n" in ppsspp*|azahar*) ;; *) keep=0 ;; esac ;; esac
+    case "$n" in *thread*) case "$n" in ppsspp*) ;; *) keep=0 ;; esac ;; esac
     [ "$keep" = 1 ] || rm -rf "$f"
   done
 fi

@@ -35,8 +35,6 @@ const CONSOLES = [
   { id: 'nds', name: 'DS', full: 'Nintendo DS', short: 'DS', core: 'nds', color: '#e0e4ea', ext: ['nds', 'zip'], aspect: 2 / 3, note: 'Tap the lower screen to touch',
     pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] },
     bios: [{ f: 'bios7.bin', d: 'ARM7 BIOS' }, { f: 'bios9.bin', d: 'ARM9 BIOS' }, { f: 'firmware.bin', d: 'DS firmware' }] },
-  { id: '3ds', name: '3DS', full: 'Nintendo 3DS', short: '3DS', core: '3ds', color: '#ff6b6b', ext: ['3ds', 'cci', 'cxi', 'zip'], aspect: 5 / 6, threads: true, note: 'Windows app only, needs a fast PC. Use decrypted games',
-    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel(), start()] } },
   { id: 'segaMD', name: 'Genesis', full: 'Sega Genesis / Mega Drive', short: 'MD', core: 'segaMD', color: SUN, ext: ['md', 'gen', 'smd', 'bin', 'zip'], aspect: 4 / 3, native: true,
     pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] } },
   { id: 'segaMS', name: 'Master System', full: 'Sega Master System', short: 'SMS', core: 'segaMS', color: '#ff9a7a', ext: ['sms', 'sg', 'zip'], aspect: 4 / 3,

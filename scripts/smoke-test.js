@@ -20,6 +20,7 @@ const log = [];
     const page = await ctx.newPage();
     page.on('console', (m) => log.push(`[${m.type()}] ${m.text()}`.slice(0, 300)));
     page.on('pageerror', (e) => log.push('[pageerror] ' + e.message));
+    page.on('response', (r) => { if (r.status() >= 400) log.push(`[http ${r.status()}] ${r.url()}`); });
     await page.goto('http://localhost:8080/index.html#psx'); await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(OUT, '1-home.png') });
     await page.goto('http://localhost:8080/play.html#starlight'); await page.waitForTimeout(6000);
