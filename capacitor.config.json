@@ -1,0 +1,10 @@
+{
+  "appId": "com.wessage.salinkstation",
+  "appName": "SA LINK STATION",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

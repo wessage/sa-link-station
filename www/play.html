@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>SA LINK STATION</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<style>
+html,body{overflow:hidden}
+body{background:#0e2f2f}
+.proot{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+.pbar{display:flex;align-items:center;gap:6px;min-height:48px}
+.pbar .t{flex:1;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+.pbar .t small{display:block;font-weight:500;font-size:13px;color:var(--dim)}
+.pbar .lbl{display:none}
+@media(min-width:900px){.pbar .lbl{display:inline}}
+.stage{position:relative;min-height:0;display:grid;place-items:center}
+.screen{position:relative;background:#000;border-radius:10px;overflow:hidden;box-shadow:0 0 0 3px #1b1d1f,0 0 40px rgba(130,220,255,.10)}
+#game{position:absolute;inset:0}
+#ncanvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#game [class*="virtualGamepad"],#game [class*="ejs_menu_bar"],#game [class*="ejs_context_menu"]{display:none!important}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:6%;background:rgba(6,20,20,.86);z-index:5}
+.msg[hidden]{display:none}
+.msg h2{margin:0 0 6px;font-size:clamp(18px,3vw,24px);line-height:1.15}
+.msg p{margin:0 auto;color:var(--dim);max-width:30em}
+.msg .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:999px;font-weight:700;background:var(--sun);color:#2a2208;text-decoration:none}
+.pill.ghost{background:rgba(255,255,255,.12);color:var(--ink)}
+.badge{position:absolute;top:8px;left:8px;z-index:4;font-weight:700;font-size:13px;background:rgba(10,14,14,.75);border-radius:8px;padding:3px 8px;pointer-events:none}
+.badge[hidden]{display:none}
+.padwrap{background:linear-gradient(180deg,#3d414b,var(--plastic) 60%);border-radius:28px;margin-top:10px;justify-self:center;width:100%;max-width:680px}
+.padwrap[hidden]{display:none}
+.slots{display:grid;gap:10px}
+.slot{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;align-items:center;background:rgba(0,0,0,.2);border-radius:12px;padding:8px}
+.thumb{width:104px;aspect-ratio:4/3;border-radius:8px;background:#0d1414 center/cover;display:grid;place-items:center;font-size:13px;color:#6f8f8b}
+.slot .n{font-weight:700}.slot .d{font-size:13px;color:var(--dim)}
+.slot .acts{display:flex;gap:6px;margin-top:6px}
+.mini{height:40px;padding:0 14px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700;font-size:14px}
+.mini.go{background:var(--sun);color:#2a2208}
+.mini:disabled{opacity:.35}
+@media(max-width:600px) and (orientation:portrait){.pbar .extra{display:none}.proot{grid-template-rows:auto auto minmax(0,1fr)}.stage{align-items:start}.padwrap{align-self:center}}
+/* phone sideways: the screen fills the middle, controls sit at the edges */
+@media (orientation:landscape) and (max-height:540px){
+  .proot{grid-template-rows:minmax(0,1fr);padding-top:max(4px,env(safe-area-inset-top));padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  .pbar{position:absolute;top:4px;right:max(8px,env(safe-area-inset-right));z-index:20;flex-direction:column;align-items:flex-end;gap:4px;min-height:0}
+  .pbar .t{display:none}
+  .pbar .tb{height:38px;min-width:38px;padding:0 10px;background:rgba(0,0,0,.35)}
+  .pbar .extra{display:none}
+  .padwrap{position:absolute;inset:0;margin:0;max-width:none;background:none;border-radius:0;pointer-events:none;z-index:10;opacity:var(--op,.85)}
+  .padwrap .ctl{height:100%;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"shl . shr" ". . ." "lc cc rc";padding:6px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left))}
+  .padwrap .ctl>*{pointer-events:auto}
+  .padwrap .sh-r{margin-right:56px}
+}
+</style>
+</head>
+<body>
+<div class="proot" id="root">
+  <header class="pbar">
+    <a class="tb" id="back" href="index.html" aria-label="Back to games"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span class="lbl">Games</span></a>
+    <div class="t" id="title">Loading<small id="sub"></small></div>
+    <button class="tb" id="saveBtn" type="button" aria-label="Save states and options"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span class="lbl">Saves</span></button>
+    <button class="tb" id="ffBtn" type="button" aria-label="Fast-forward"><svg viewBox="0 0 24 24"><path d="M4 6l8 6-8 6zM12 6l8 6-8 6z"/></svg><span class="lbl">Fast</span></button>
+    <button class="tb" id="pauseBtn" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg><span class="lbl">Pause</span></button>
+    <button class="tb extra" id="resetBtn" type="button" aria-label="Reset"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg><span class="lbl">Reset</span></button>
+    <button class="tb extra" id="padBtn" type="button" aria-label="Show or hide the touch controller"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg><span class="lbl">Pad</span></button>
+  </header>
+  <main class="stage" id="stage">
+    <div class="screen" id="screen">
+      <div id="game"></div>
+      <canvas id="ncanvas" width="320" height="224" hidden></canvas>
+      <div class="badge" id="badge" hidden></div>
+      <div class="msg" id="msg" hidden><div><h2 id="msgTitle"></h2><p id="msgText"></p><div class="row" id="msgRow"></div></div></div>
+    </div>
+  </main>
+  <div class="padwrap" id="padwrap"><div id="pad"></div></div>
+</div>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="slotSheet" role="dialog" aria-label="Save states">
+  <button class="tb x" id="slotClose" type="button" aria-label="Close">✕</button>
+  <h2>Save states</h2>
+  <div class="slots" id="slots"></div>
+  <p class="hint">In-game saves are kept automatically. These slots save the exact moment you’re at.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="mini" id="resetBtn2" type="button">Reset the game</button><button class="mini" id="padBtn2" type="button">Show or hide touch controls</button></div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="js/build-info.js"></script>
+<script src="js/consoles.js"></script>
+<script src="js/db.js"></script>
+<script src="js/controller.js"></script>
+<script src="js/play.js"></script>
+</body>
+</html>

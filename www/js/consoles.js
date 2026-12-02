@@ -1,0 +1,87 @@
+// SA LINK STATION — console catalogue: emulator core, file types, touch layout, system files
+// Button numbers are RetroPad ids used by EmulatorJS:
+// 0 B, 1 Y, 2 Select, 3 Start, 4-7 Up/Down/Left/Right, 8 A, 9 X, 10 L, 11 R, 12 L2, 13 R2, 14 L3, 15 R3,
+// 16-19 left stick right/left/down/up, 20-23 right stick right/left/down/up (analog).
+(function (G) {
+'use strict';
+const SUN = '#ffc83d', CORAL = '#ff7a59', MINT = '#5ed3b4', SKY = '#7fb2ff', PINK = '#ff8fc7', LIME = '#b6e35a', GREY = '#5a5f6b', LILAC = '#c9a2ff';
+const b = (i, t, x, y, c, s) => ({ i, t, x, y, c: c || GREY, s: s || 1 });
+const sel = (t = 'Select') => ({ i: 2, t });
+const start = (t = 'Start') => ({ i: 3, t });
+
+// face layouts: x/y are button centres in units (one unit = one button plus the gap)
+const TWO = (lb, la, cb, ca) => [b(0, lb, 0, 0.42, cb), b(8, la, 1, 0, ca)];
+const DIAMOND = (top, left, right, bottom, colors) => [
+  b(top.i, top.t, 0.8, 0, colors && colors[0]), b(left.i, left.t, 0, 0.8, colors && colors[1]),
+  b(right.i, right.t, 1.6, 0.8, colors && colors[2]), b(bottom.i, bottom.t, 0.8, 1.6, colors && colors[3])];
+const SIXROW = (lo, hi) => [
+  b(hi[0].i, hi[0].t, 0.15, 0, GREY, 0.72), b(hi[1].i, hi[1].t, 1.1, -0.25, GREY, 0.72), b(hi[2].i, hi[2].t, 2.05, -0.5, GREY, 0.72),
+  b(lo[0].i, lo[0].t, 0, 0.95, SUN), b(lo[1].i, lo[1].t, 1, 0.7, CORAL), b(lo[2].i, lo[2].t, 2, 0.45, MINT)];
+const SMALL4 = (up, down, left, right, c) => [
+  b(up, '▲', 1, 0, c, 0.62), b(left, '◀', 0.45, 0.55, c, 0.62), b(right, '▶', 1.55, 0.55, c, 0.62), b(down, '▼', 1, 1.1, c, 0.62)];
+
+const CONSOLES = [
+  { id: 'nes', name: 'NES', full: 'Nintendo Entertainment System', short: 'NES', core: 'nes', color: CORAL, ext: ['nes', 'fds', 'unf', 'unif', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: TWO('B', 'A', CORAL, CORAL), center: [sel(), start()] } },
+  { id: 'snes', name: 'SNES', full: 'Super Nintendo', short: 'SNES', core: 'snes', color: LILAC, ext: ['smc', 'sfc', 'fig', 'swc', 'bs', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }, [SKY, LIME, CORAL, SUN]), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
+  { id: 'n64', name: 'N64', full: 'Nintendo 64', short: 'N64', core: 'n64', color: LIME, ext: ['n64', 'z64', 'v64', 'zip'], aspect: 4 / 3, note: 'Needs a recent phone or PC',
+    pad: { left: ['stick'], face: [b(1, 'B', 0, 0.15, LIME), b(0, 'A', 0.62, 1.05, SKY, 1.1), ...SMALL4(23, 22, 21, 20, SUN).map((x) => ({ ...x, x: x.x + 1.55, y: x.y - 0.35 }))],
+      shoulders: [{ i: 10, t: 'L' }, { i: 12, t: 'Z' }, { i: 11, t: 'R' }], center: [start()] } },
+  { id: 'gb', name: 'Game Boy', full: 'Game Boy and Game Boy Color', short: 'GB', core: 'gb', color: MINT, ext: ['gb', 'gbc', 'dmg', 'zip'], aspect: 10 / 9,
+    pad: { left: ['dpad'], face: TWO('B', 'A', PINK, PINK), center: [sel(), start()] }, bios: [{ f: 'gb_bios.bin', d: 'Game Boy boot ROM' }, { f: 'gbc_bios.bin', d: 'Game Boy Color boot ROM' }] },
+  { id: 'gba', name: 'GBA', full: 'Game Boy Advance', short: 'GBA', core: 'gba', color: SKY, ext: ['gba', 'agb', 'zip'], aspect: 3 / 2,
+    pad: { left: ['dpad'], face: TWO('B', 'A', SKY, SKY), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] }, bios: [{ f: 'gba_bios.bin', d: 'GBA BIOS' }] },
+  { id: 'nds', name: 'DS', full: 'Nintendo DS', short: 'DS', core: 'nds', color: '#e0e4ea', ext: ['nds', 'zip'], aspect: 2 / 3, note: 'Tap the lower screen to touch',
+    pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] },
+    bios: [{ f: 'bios7.bin', d: 'ARM7 BIOS' }, { f: 'bios9.bin', d: 'ARM9 BIOS' }, { f: 'firmware.bin', d: 'DS firmware' }] },
+  { id: '3ds', name: '3DS', full: 'Nintendo 3DS', short: '3DS', core: '3ds', color: '#ff6b6b', ext: ['3ds', 'cci', 'cxi', 'zip'], aspect: 5 / 6, threads: true, note: 'Windows app only, needs a fast PC. Use decrypted games',
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'X' }, { i: 1, t: 'Y' }, { i: 8, t: 'A' }, { i: 0, t: 'B' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel(), start()] } },
+  { id: 'segaMD', name: 'Genesis', full: 'Sega Genesis / Mega Drive', short: 'MD', core: 'segaMD', color: SUN, ext: ['md', 'gen', 'smd', 'bin', 'zip'], aspect: 4 / 3, native: true,
+    pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] } },
+  { id: 'segaMS', name: 'Master System', full: 'Sega Master System', short: 'SMS', core: 'segaMS', color: '#ff9a7a', ext: ['sms', 'sg', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: TWO('1', '2', GREY, GREY), center: [start('Pause')] } },
+  { id: 'segaGG', name: 'Game Gear', full: 'Sega Game Gear', short: 'GG', core: 'segaGG', color: '#9ad0ff', ext: ['gg', 'zip'], aspect: 10 / 9,
+    pad: { left: ['dpad'], face: TWO('1', '2', SKY, SKY), center: [start()] } },
+  { id: 'segaCD', name: 'Sega CD', full: 'Sega CD / Mega-CD', short: 'SCD', core: 'segaCD', color: '#ffd77a', ext: ['cue', 'chd', 'iso', 'bin', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] },
+    bios: [{ f: 'bios_CD_U.bin', d: 'US BIOS', req: true }, { f: 'bios_CD_E.bin', d: 'Europe BIOS' }, { f: 'bios_CD_J.bin', d: 'Japan BIOS' }] },
+  { id: 'sega32x', name: '32X', full: 'Sega 32X', short: '32X', core: 'sega32x', color: '#ffb05e', ext: ['32x', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 10, t: 'X' }, { i: 9, t: 'Y' }, { i: 11, t: 'Z' }]), center: [{ i: 2, t: 'Mode' }, start()] } },
+  { id: 'segaSaturn', name: 'Saturn', full: 'Sega Saturn', short: 'SAT', core: 'segaSaturn', color: '#a8b4ff', ext: ['cue', 'chd', 'iso', 'zip'], aspect: 4 / 3, note: 'Needs a recent phone or PC',
+    pad: { left: ['dpad'], face: SIXROW([{ i: 1, t: 'A' }, { i: 0, t: 'B' }, { i: 8, t: 'C' }], [{ i: 9, t: 'X' }, { i: 10, t: 'Y' }, { i: 11, t: 'Z' }]), shoulders: [{ i: 12, t: 'L' }, { i: 13, t: 'R' }], center: [start()] },
+    bios: [{ f: 'saturn_bios.bin', d: 'Saturn BIOS' }] },
+  { id: 'psx', name: 'PlayStation', full: 'PlayStation (PS1)', short: 'PS1', core: 'psx', color: '#b9c3d6', ext: ['cue', 'chd', 'pbp', 'iso', 'img', 'bin', 'm3u', 'zip'], aspect: 4 / 3,
+    note: 'Works without a BIOS. Add yours for best results',
+    pad: { left: ['dpad'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 12, t: 'L2' }, { i: 10, t: 'L1' }, { i: 11, t: 'R1' }, { i: 13, t: 'R2' }], center: [sel(), start()] },
+    bios: [{ f: 'scph5501.bin', d: 'US BIOS' }, { f: 'scph5500.bin', d: 'Japan BIOS' }, { f: 'scph5502.bin', d: 'Europe BIOS' }] },
+  { id: 'psp', name: 'PSP', full: 'PlayStation Portable', short: 'PSP', core: 'psp', color: '#d0d6e2', ext: ['iso', 'cso', 'pbp', 'chd', 'zip'], aspect: 16 / 9, threads: true, note: 'Windows app only for now',
+    pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: '△' }, { i: 1, t: '□' }, { i: 8, t: '○' }, { i: 0, t: '✕' }), shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
+  { id: 'pce', name: 'TurboGrafx-16', full: 'TurboGrafx-16 / PC Engine', short: 'PCE', core: 'pce', color: '#ff8f6b', ext: ['pce', 'sgx', 'cue', 'chd', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: TWO('II', 'I', GREY, GREY), center: [sel(), start('Run')] }, bios: [{ f: 'syscard3.pce', d: 'CD System Card 3 (CD games only)' }] },
+  { id: 'ngp', name: 'Neo Geo Pocket', full: 'Neo Geo Pocket / Color', short: 'NGP', core: 'ngp', color: '#7fe0d0', ext: ['ngp', 'ngc', 'zip'], aspect: 20 / 19,
+    pad: { left: ['dpad'], face: [b(0, 'A', 0, 0.42, GREY), b(8, 'B', 1, 0, GREY)], center: [start('Option')] } },
+  { id: 'vb', name: 'Virtual Boy', full: 'Virtual Boy', short: 'VB', core: 'vb', color: '#ff5a5a', ext: ['vb', 'vboy', 'zip'], aspect: 384 / 224,
+    pad: { left: ['dpad'], face: [b(0, 'B', 0, 1.25, CORAL), b(8, 'A', 1, 0.9, CORAL), ...SMALL4(19, 18, 17, 16, GREY).map((x) => ({ ...x, x: x.x + 0.1, y: x.y - 0.6 }))],
+      shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [sel(), start()] } },
+  { id: 'lynx', name: 'Lynx', full: 'Atari Lynx', short: 'LNX', core: 'lynx', color: '#ffcf5a', ext: ['lnx', 'zip'], aspect: 160 / 102,
+    pad: { left: ['dpad'], face: TWO('B', 'A', GREY, GREY), shoulders: [{ i: 10, t: 'Opt 1' }, { i: 11, t: 'Opt 2' }], center: [start('Pause')] },
+    bios: [{ f: 'lynxboot.img', d: 'Lynx boot ROM', req: true }] },
+  { id: 'ws', name: 'WonderSwan', full: 'WonderSwan / Color', short: 'WS', core: 'ws', color: '#9fe0ff', ext: ['ws', 'wsc', 'zip'], aspect: 224 / 144,
+    pad: { left: ['dpad'], face: [b(0, 'B', 0, 1.3, GREY), b(8, 'A', 1, 1.05, GREY), ...SMALL4(13, 12, 10, 11, SKY).map((x) => ({ ...x, x: x.x + 0.1, y: x.y - 0.55 }))], center: [start()] } },
+  { id: 'atari2600', name: 'Atari 2600', full: 'Atari 2600', short: '2600', core: 'atari2600', color: '#e8a46b', ext: ['a26', 'bin', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: [b(0, 'Fire', 0, 0, CORAL, 1.15)], center: [sel(), start('Reset')] } },
+  { id: 'atari7800', name: 'Atari 7800', full: 'Atari 7800', short: '7800', core: 'atari7800', color: '#d9a36f', ext: ['a78', 'bin', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: TWO('1', '2', GREY, GREY), center: [sel(), start('Pause'), { i: 9, t: 'Reset' }] }, bios: [{ f: '7800 BIOS (U).rom', d: '7800 BIOS' }] },
+  { id: 'jaguar', name: 'Jaguar', full: 'Atari Jaguar', short: 'JAG', core: 'jaguar', color: '#ff7a7a', ext: ['j64', 'jag', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: [b(8, 'A', 0, 0.8, GREY), b(0, 'B', 1, 0.4, GREY), b(1, 'C', 2, 0, GREY)], center: [{ i: 2, t: 'Pause' }, start('Option')] } },
+  { id: '3do', name: '3DO', full: '3DO Interactive Multiplayer', short: '3DO', core: '3do', color: '#c3c8d4', ext: ['iso', 'cue', 'chd', 'zip'], aspect: 4 / 3,
+    pad: { left: ['dpad'], face: [b(1, 'A', 0, 0.8, GREY), b(0, 'B', 1, 0.4, GREY), b(8, 'C', 2, 0, GREY)], shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [{ i: 2, t: 'Stop' }, { i: 3, t: 'Play' }] },
+    bios: [{ f: 'panafz10.bin', d: '3DO BIOS', req: true }] },
+  { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3, note: 'Keep the arcade zip file name unchanged',
+    pad: { left: ['dpad'], face: [b(0, '1', 0, 0.7, SUN), b(8, '2', 1, 0.45, CORAL), b(11, '3', 2, 0.2, MINT), b(1, '4', 0, -0.32, GREY, 0.85), b(9, '5', 1, -0.57, GREY, 0.85), b(10, '6', 2, -0.82, GREY, 0.85)],
+      center: [{ i: 2, t: 'Coin' }, start()] } },
+];
+const byId = {}; for (const c of CONSOLES) byId[c.id] = c;
+G.SALINK = Object.assign(G.SALINK || {}, { CONSOLES, consoleById: (id) => byId[id] });
+})(typeof window !== 'undefined' ? window : globalThis);

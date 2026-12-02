@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SA LINK STATION</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<style>
+.home{max-width:1240px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left))}
+.top{display:flex;align-items:center;gap:10px;min-height:52px}
+.top .grow{flex:1}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;align-items:start;margin-top:8px}
+.shelf-title{font-size:clamp(26px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:6px 0 4px}
+.shelf-sub{color:var(--dim);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:14px}
+.cart{position:relative;display:flex;flex-direction:column;text-align:left;border-radius:12px 12px 7px 7px;background:var(--c);padding:8px 8px 20px;min-height:138px;color:#1d2025;box-shadow:inset 0 -16px 0 rgba(0,0,0,.2),inset 0 2px 0 rgba(255,255,255,.35),0 5px 0 rgba(0,0,0,.25);transition:transform .12s}
+.cart:hover{transform:translateY(-3px)}
+.cart[aria-current=true]{outline:3px solid var(--ink);outline-offset:3px}
+.cart .lab{flex:1;display:flex;flex-direction:column;justify-content:space-between;background:rgba(255,255,255,.94);border-radius:8px;padding:8px 9px}
+.cart .s{font:400 24px/1 Bungee,Impact,sans-serif;letter-spacing:.01em}
+.cart .n{font-weight:700;font-size:14px;line-height:1.2}
+.cart .c{font-size:13px;color:#4c5260}
+.cart.off{opacity:.6}
+.detail{position:sticky;top:12px;background:var(--panel);border-radius:20px;padding:18px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.dhead{display:flex;gap:14px;align-items:center;margin-bottom:12px}
+.dbadge{flex:none;display:grid;place-items:center;width:72px;height:72px;border-radius:14px;background:var(--c);color:#1d2025;font:400 20px/1 Bungee,Impact,sans-serif;box-shadow:inset 0 -8px 0 rgba(0,0,0,.18)}
+.dhead h2{margin:0;font-size:24px;line-height:1.1}
+.dhead p{margin:2px 0 0;color:var(--dim);font-size:14px}
+.back{display:none}
+.add{width:100%;height:52px;border-radius:14px;background:var(--sun);color:#2a2208;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;gap:8px}
+.add svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+h3{font-size:16px;margin:20px 0 8px}
+.games{display:grid;gap:8px}
+.game{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:rgba(0,0,0,.2);border-radius:12px;padding:8px 8px 8px 12px}
+.game .t{font-weight:700;overflow-wrap:anywhere;line-height:1.25}
+.game .m{font-size:13px;color:var(--dim)}
+.game .acts{display:flex;gap:6px}
+.play{height:44px;padding:0 18px;border-radius:12px;background:var(--mint);color:#10302b;font-weight:700}
+.rm{height:44px;width:44px;border-radius:12px;background:rgba(255,255,255,.08);font-weight:700;color:var(--dim)}
+.rm.armed{width:auto;padding:0 10px;background:var(--coral);color:#2a1008}
+.empty{background:rgba(0,0,0,.16);border-radius:12px;padding:14px;color:var(--dim);font-size:15px}
+.files{display:grid;gap:6px}
+.file{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:rgba(0,0,0,.16);border-radius:12px;padding:8px 8px 8px 12px}
+.file b{font-weight:700;overflow-wrap:anywhere}
+.file .m{font-size:13px;color:var(--dim)}
+.chip{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.chip.ok{background:var(--mint);color:#10302b}.chip.need{background:var(--coral);color:#2a1008}.chip.opt{background:rgba(255,255,255,.14);color:var(--ink)}
+.small{height:40px;padding:0 14px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700;font-size:14px}
+.warn{background:rgba(255,200,61,.14);border-radius:12px;padding:10px 12px;font-size:14px;margin:12px 0 0}
+.preview{background:linear-gradient(180deg,#3d414b,var(--plastic) 60%);border-radius:26px;overflow:hidden;margin-top:6px}
+@media(max-width:900px){
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .detail{position:fixed;inset:0;z-index:40;border-radius:0;overflow:auto;background:#123f3f;padding:max(12px,env(safe-area-inset-top)) 16px 40px;transform:translateX(102%);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+  .detail.open{transform:none}
+  .back{display:inline-flex;margin-bottom:8px}
+  .brand{font-size:18px}
+}
+@media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cart .s{font-size:22px}}
+@media (prefers-reduced-motion:reduce){.detail,.sheet{transition:none}}
+</style>
+</head>
+<body>
+<div class="home">
+  <header class="top">
+    <h1 class="brand">SA LINK <span>STATION</span><sup>™</sup></h1>
+    <div class="grow"></div>
+    <button class="tb" id="setBtn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Controls</span></button>
+  </header>
+  <div class="cols">
+    <section>
+      <h2 class="shelf-title">Pick a console</h2>
+      <p class="shelf-sub" id="shelfSub">25 consoles. Add your own game files to any of them.</p>
+      <div class="grid" id="grid"></div>
+    </section>
+    <aside class="detail" id="detail" aria-live="polite">
+      <button class="tb back" id="backBtn" type="button"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Consoles</button>
+      <div class="dhead"><div class="dbadge" id="dBadge"></div><div><h2 id="dName"></h2><p id="dFull"></p></div></div>
+      <button class="add" id="addBtn" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add games</button>
+      <p class="hint" id="dExt"></p>
+      <div class="warn" id="dWarn" hidden></div>
+      <h3 id="gamesHead">Your games</h3>
+      <div class="games" id="games"></div>
+      <h3>System files</h3>
+      <div class="files" id="files"></div>
+      <p class="hint">BIOS, firmware and key files come from a console you own. SA LINK STATION doesn’t include any. Add them here and they load with every game for this console.</p>
+      <h3>Controller</h3>
+      <div class="preview"><div id="preview"></div></div>
+    </aside>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="setSheet" role="dialog" aria-label="Controls">
+  <button class="tb x" id="setClose" type="button" aria-label="Close">✕</button>
+  <h2>Controls</h2>
+  <div class="field"><span class="lab">Button size</span><div class="seg" id="sSize"><button type="button" data-v="S">Small</button><button type="button" data-v="M">Medium</button><button type="button" data-v="L">Large</button></div></div>
+  <div class="field"><span class="lab">Space between buttons</span><div class="seg" id="sSpacing"><button type="button" data-v="tight">Tight</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="roomy">Roomy</button></div>
+    <p class="hint">Tight lets one thumb press two buttons at once, like run and jump. Touch the gap between them.</p></div>
+  <div class="field"><span class="lab">Touch buzz</span><div class="seg" id="sHaptics"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div></div>
+  <div class="field"><label class="lab" for="sOpacity">Controller see-through when sideways</label><input id="sOpacity" type="range" min="0.3" max="1" step="0.05"></div>
+  <div class="field"><label class="lab" for="sVolume">Volume</label><input id="sVolume" type="range" min="0" max="1" step="0.05"></div>
+</div>
+<input type="file" id="file" multiple hidden>
+<input type="file" id="sysfile" hidden>
+<div class="toast" id="toast"></div>
+<script src="js/build-info.js"></script>
+<script src="js/consoles.js"></script>
+<script src="js/db.js"></script>
+<script src="js/controller.js"></script>
+<script src="js/native/demo-rom.js"></script>
+<script src="js/home.js"></script>
+</body>
+</html>

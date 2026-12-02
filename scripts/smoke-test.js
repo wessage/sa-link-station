@@ -1,0 +1,45 @@
+// CI smoke test: serves www, plays the built-in Starlight demo through EmulatorJS, takes screenshots into ci/
+const http = require('http'), fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const ROOT = path.join(__dirname, '..', 'www'), OUT = path.join(__dirname, '..', 'ci');
+fs.mkdirSync(OUT, { recursive: true });
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain' };
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (p === '/') p = '/index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' });
+  fs.createReadStream(f).pipe(res);
+});
+const log = [];
+(async () => {
+  await new Promise((r) => server.listen(8080, r));
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    page.on('console', (m) => log.push(`[${m.type()}] ${m.text()}`.slice(0, 300)));
+    page.on('pageerror', (e) => log.push('[pageerror] ' + e.message));
+    await page.goto('http://localhost:8080/index.html#psx'); await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(OUT, '1-home.png') });
+    await page.goto('http://localhost:8080/play.html#starlight'); await page.waitForTimeout(6000);
+    await page.screenshot({ path: path.join(OUT, '2-loading.png') });
+    const startBtn = page.locator('#game [class*="start"]').first();
+    if (await startBtn.count()) { await startBtn.click({ force: true }).catch(() => {}); log.push('clicked EmulatorJS start'); }
+    await page.waitForTimeout(12000);
+    await page.screenshot({ path: path.join(OUT, '3-running.png') });
+    const d = await page.locator('.dpad').boundingBox();
+    if (d) { await page.mouse.move(d.x + d.width * 0.92, d.y + d.height / 2); await page.mouse.down(); await page.waitForTimeout(1500); await page.mouse.up(); }
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(OUT, '4-after-right.png') });
+    const started = await page.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started));
+    log.push('EJS started: ' + started);
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const p2 = await phone.newPage();
+    for (const id of ['n64', 'snes', 'psx']) { await p2.goto('http://localhost:8080/index.html#' + id); await p2.waitForTimeout(1200); await p2.screenshot({ path: path.join(OUT, `5-${id}-phone.png`), fullPage: true }); }
+  } catch (e) { log.push('[smoke error] ' + (e && e.stack || e)); }
+  await browser.close(); server.close();
+  const manifest = fs.existsSync(path.join(ROOT, 'ejs-manifest.txt')) ? fs.readFileSync(path.join(ROOT, 'ejs-manifest.txt'), 'utf8') : '(no manifest)';
+  fs.writeFileSync(path.join(OUT, 'report.md'), `# Build ${process.env.BUILD_NUMBER || ''}\n\n## Browser log\n\n\`\`\`\n${log.join('\n')}\n\`\`\`\n\n## EmulatorJS files\n\n\`\`\`\n${manifest}\n\`\`\`\n`);
+  console.log(log.join('\n'));
+})();

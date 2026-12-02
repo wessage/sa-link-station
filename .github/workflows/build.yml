@@ -1,0 +1,160 @@
+name: Build SA LINK STATION
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+env:
+  EJS_VERSION: 4.2.3
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  web:
+    name: Fetch emulator cores
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download EmulatorJS and cores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch-emulatorjs.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: www
+          path: www
+          retention-days: 3
+
+  smoke:
+    name: Smoke test
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: www
+          path: www
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test in Chromium
+        run: |
+          node scripts/set-build.js web
+          npm install --no-save --no-package-lock playwright@1.48.2
+          npx playwright install --with-deps chromium
+          node scripts/smoke-test.js
+      - name: Publish report to the ci-status branch
+        if: always()
+        run: |
+          mkdir -p ci && cd ci
+          git init -q && git checkout -q -b ci-status
+          git config user.name "SA LINK STATION build" && git config user.email "actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Build ${BUILD_NUMBER} report" || exit 0
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-status
+
+  android:
+    name: Android APK
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: www
+          path: www
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Capacitor
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install
+      - name: Create the Android project
+        run: |
+          node scripts/set-build.js android
+          npx cap add android
+          node scripts/make-icons.js android/app/src/main/res
+          npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: |
+          mkdir -p ~/.android && cp ../signing/debug.keystore ~/.android/debug.keystore
+          ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/SA-LINK-STATION.apk
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: out/SA-LINK-STATION.apk
+          retention-days: 7
+
+  windows:
+    name: Windows EXE
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: www
+          path: www
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        run: npm install
+      - name: Build installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node scripts/set-build.js windows
+          node scripts/make-icons.js
+          npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/*.exe
+          retention-days: 7
+
+  release:
+    name: Publish downloads
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: out
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: SA LINK STATION build ${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Android:** download `SA-LINK-STATION.apk` on your phone, open it, and allow installing from your browser when asked.
+            **Windows:** download `SA-LINK-STATION-Setup.exe` and run it. If Windows shows a blue warning, choose More info, then Run anyway.
+            No games or BIOS files are included. Add your own in the app.
+          files: |
+            out/SA-LINK-STATION.apk
+            out/SA-LINK-STATION-Setup.exe
