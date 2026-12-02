@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
-    "@capacitor/core": "^7.0.0"
+    "@capacitor/core": "^7.0.0",
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",
@@ -24,9 +25,38 @@
     "appId": "com.wessage.salinkstation",
     "productName": "SA LINK STATION",
     "asar": false,
-    "directories": { "output": "dist" },
-    "files": ["electron/**", "www/**", "build/icon.png", "package.json"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "SA-LINK-STATION-Setup.exe", "shortcutName": "SA LINK STATION" }
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**",
+      "www/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "SA-LINK-STATION-Setup.exe",
+      "shortcutName": "SA LINK STATION"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "wessage",
+        "repo": "sa-link-station"
+      }
+    ]
   }
 }

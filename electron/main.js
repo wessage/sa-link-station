@@ -2,6 +2,8 @@
 const { app, BrowserWindow, protocol, net, shell } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
+let autoUpdater = null;
+try { ({ autoUpdater } = require('electron-updater')); } catch (e) { autoUpdater = null; }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -41,5 +43,10 @@ app.whenReady().then(() => {
     }
   });
   createWindow();
+  if (autoUpdater && app.isPackaged) {
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+    setInterval(() => autoUpdater.checkForUpdatesAndNotify().catch(() => {}), 60 * 60 * 1000);
+  }
 });
 app.on('window-all-closed', () => app.quit());

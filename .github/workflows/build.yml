@@ -36,6 +36,14 @@ jobs:
           name: www
           path: www
           retention-days: 3
+      - name: Publish the live app to GitHub Pages (Android loads this, so it updates itself)
+        run: |
+          node scripts/set-build.js web
+          cp -r www /tmp/site && touch /tmp/site/.nojekyll && cd /tmp/site
+          git init -q && git checkout -q -b gh-pages
+          git config user.name "SA LINK STATION build" && git config user.email "actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Build ${BUILD_NUMBER}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages
 
   smoke:
     name: Smoke test
@@ -90,6 +98,8 @@ jobs:
         run: |
           node scripts/set-build.js android
           npx cap add android
+          sed -i "s/versionCode 1$/versionCode ${BUILD_NUMBER}/; s/versionName \"1.0\"/versionName \"1.0.${BUILD_NUMBER}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
           node scripts/make-icons.js android/app/src/main/res
           npx cap sync android
       - name: Build APK
@@ -127,6 +137,7 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
+          npm version "1.0.${BUILD_NUMBER}" --no-git-tag-version --allow-same-version
           node scripts/set-build.js windows
           node scripts/make-icons.js
           npx electron-builder --win --publish never
@@ -144,7 +155,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
           retention-days: 7
 
   release:
@@ -173,3 +187,5 @@ jobs:
           files: |
             out/SA-LINK-STATION.apk
             out/SA-LINK-STATION-Setup.exe
+            out/*.blockmap
+            out/latest.yml

@@ -6,5 +6,9 @@
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": true
+  },
+  "server": {
+    "url": "https://wessage.github.io/sa-link-station/",
+    "errorPath": "offline.html"
   }
 }
