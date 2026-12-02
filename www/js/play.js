@@ -72,7 +72,7 @@ function ejsEngine() {
         EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); onReady(); },
       });
       if (biosBlob) window.EJS_biosUrl = URL.createObjectURL(biosBlob);
-      arcadeHint();
+      arcadeWatch();
       await loadScript('ejs/loader.js');
       const mo = new MutationObserver(hideEjsChrome); mo.observe($('#game'), { childList: true, subtree: true });
     },
@@ -212,26 +212,50 @@ function nativeEngine() {
   };
 }
 
-// ---------- arcade: offer the other emulator when a game doesn't start ----------
+// ---------- arcade: two emulators ----------
+// FinalBurn Neo and MAME 2003-Plus each run games the other can't (Super Sprint needs MAME, for example).
+// A game that fails to start on one is moved to the other automatically, and the one that works is kept.
 // arcade emulators find the game by its zip name, so undo a browser's "ssprint (1).zip" and capitals
 const arcadeName = (n) => n.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').toLowerCase();
-// FinalBurn Neo and MAME 2003-Plus each run games the other can't (Super Sprint needs MAME, for example).
-function arcadeHint() {
+const coreName = (v) => (con.cores.find(([c]) => c === v) || [v, v])[1];
+async function saveCore(core, trying) {
+  game.core = core === con.core ? undefined : core;
+  game.coreTrying = trying || undefined;
+  if (!game.free) await DB.put('games', game);
+}
+function arcadeWatch() {
   if (!con.cores || !game || game.free) return;
-  setTimeout(() => {
-    if (engine && engine.ready) return;
-    const cur = game.core || con.core, other = con.cores.find(([v]) => v !== cur);
-    if (!other) return;
-    const bar = el('div', 'stuck');
-    bar.append(el('span', null, `Not starting? Try this game on ${other[1]}.`));
-    const b = el('button', 'pill', 'Switch'); b.type = 'button';
-    b.addEventListener('click', async () => {
-      game.core = other[0] === con.core ? undefined : other[0];
-      await DB.put('games', game);
-      location.reload();
-    });
-    bar.append(b); $('#screen').append(bar);
-  }, 15000);
+  const t0 = Date.now(), cur = game.core || con.core, other = con.cores.find(([v]) => v !== cur);
+  const iv = setInterval(async () => {
+    const em = window.EJS_emulator;
+    if (engine && engine.ready) {
+      clearInterval(iv);
+      if (game.coreTrying) { await saveCore(cur, false); toast(`${game.title} runs on ${coreName(cur)}`); }
+      return;
+    }
+    if (em && em.failedToStart) {
+      clearInterval(iv);
+      if (other && !game.coreTrying) { // first failure: try the other emulator
+        await saveCore(other[0], true);
+        message(`Trying ${other[1]}`, `${game.title} didn’t start on ${coreName(cur)}.`, []);
+        setTimeout(() => location.reload(), 900);
+        return;
+      }
+      await saveCore(con.core, false);
+      message('This game didn’t start', `Neither arcade emulator could open ${game.name}. The zip has to be named after the game (for example ssprint.zip) and match the emulator’s romset version: FinalBurn Neo uses current sets, MAME 2003-Plus uses MAME 0.78 sets.`,
+        [{ label: 'Back to games', href: 'index.html#' + con.id }]);
+      return;
+    }
+    if (Date.now() - t0 > 20000) { // still loading: offer the switch without forcing it
+      clearInterval(iv);
+      if (!other) return;
+      const bar = el('div', 'stuck');
+      bar.append(el('span', null, `Not starting? Try this game on ${other[1]}.`));
+      const b = el('button', 'pill', 'Switch'); b.type = 'button';
+      b.addEventListener('click', async () => { await saveCore(other[0], false); location.reload(); });
+      bar.append(b); $('#screen').append(bar);
+    }
+  }, 500);
 }
 
 // ---------- resume, autosave, play time ----------
@@ -517,6 +541,7 @@ function makeController() {
     } catch (e) { game = null; }
   } else game = await DB.get('games', id);
   if (!game) { message('Game not found', 'It may have been removed from this device.', [{ label: 'Back to games', href: 'index.html' }]); return; }
+  if (game.console === 'mame') { game.console = 'arcade'; game.core = game.core || 'mame2003_plus'; }
   con = consoleById(game.console);
   $('#title').firstChild.textContent = game.title; $('#sub').textContent = con.name;
   $('#back').href = 'index.html#' + con.id;

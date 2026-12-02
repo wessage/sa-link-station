@@ -34,6 +34,8 @@ let games = [], files = [], free = [], current = null, preview = null;
 async function load() {
   games = (await DB.all('games')) || [];
   files = ((await DB.all('files')) || []).filter((f) => f.console !== '_look');
+  // games added to the short-lived separate MAME console move to Arcade, still on MAME 2003-Plus
+  for (const g of games.filter((x) => x.console === 'mame')) { g.console = 'arcade'; g.core = g.core || 'mame2003_plus'; await DB.put('games', g); }
   try { const r = await fetch('free/catalog.json'); if (r.ok) free = await r.json(); } catch (e) { free = []; }
   if (!Array.isArray(free)) free = [];
 }
@@ -230,26 +232,44 @@ function gameRow(g, av) {
 
 // ---------- setup: BIOS, firmware, keys ----------
 const TYPES = ['BIOS', 'Firmware', 'Keys'];
-const slotFiles = (mine, bf) => mine.filter((f) => f.slot === bf.f || (!f.slot && f.name.toLowerCase() === bf.f.toLowerCase()));
+const base = (n) => String(n).split('/').pop().toLowerCase();
+// files that belong to a slot: tagged with it, or named like it (also inside a folder, e.g. USA/IPL.bin)
+const slotFiles = (mine, bf) => mine.filter((f) => f.slot === bf.f || (!f.slot && base(f.name) === bf.f.toLowerCase()));
+// catches a game or other big file picked by mistake for a BIOS or key slot
+function slotProblem(bf, size) {
+  if (bf.folder) return null;
+  if (bf.size && size !== bf.size) return `${bf.f} is ${sizeText(bf.size)}, and this file is ${sizeText(size)}`;
+  if (bf.type === 'BIOS' && size > 64 * 1048576) return `${sizeText(size)} is too big for a BIOS`;
+  if (bf.type === 'Keys' && size > 4 * 1048576) return `${sizeText(size)} is too big for a key file`;
+  return null;
+}
+const ARCHIVE = /\.(zip|7z|rar)$/i;
 function renderFiles() {
   const box = $('#files'), sum = $('#setSum'); box.textContent = ''; sum.textContent = '';
   const mine = files.filter((f) => f.console === current.id), slots = current.bios || [];
-  const missing = slots.filter((b) => b.req && !slotFiles(mine, b).length), have = slots.filter((b) => slotFiles(mine, b).length).length;
+  const good = (bf) => slotFiles(mine, bf).filter((f) => !slotProblem(bf, f.size || 0));
+  const missing = slots.filter((b) => b.req && !good(b).length), have = slots.filter((b) => good(b).length).length;
   if (!slots.length) sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${current.name} games don’t need system files.`));
+  else if (current.soon) sum.append(el('span', 'chip soon', 'Setup only'), el('span', null, `${have} of ${slots.length} system files added. They’ll be used when ${current.name} games can play here.`));
   else if (missing.length) sum.append(el('span', 'chip need', 'Missing'), el('span', null, `Still needed: ${missing.map((m) => m.f).join(', ')}`));
   else sum.append(el('span', 'chip ok', 'Ready'), el('span', null, `${have} of ${slots.length} system files added`));
+  const remove = (list, label) => async () => { for (const f of list) await DB.del('files', f.key); files = files.filter((x) => !list.includes(x)); renderFiles(); toast('Removed ' + label); };
   for (const type of TYPES) {
     const group = slots.filter((b) => b.type === type); if (!group.length) continue;
     const g = el('div', 'slotgroup'); g.append(el('h4', null, type));
     const list = el('div', 'files');
     for (const bf of group) {
-      const got = slotFiles(mine, bf), row = el('div', 'file'), info = el('div');
-      const name = el('b', null, bf.f);
-      info.append(name, el('span', 'chip ' + (got.length ? 'ok' : bf.req ? 'need' : 'opt'), got.length ? 'Added' : bf.req ? 'Needed' : 'Optional'));
-      const detail = got.length ? (bf.folder ? `${got.length} files, ${sizeText(got.reduce((n, f) => n + (f.size || 0), 0))}` : `${got[0].name !== bf.f ? got[0].name + ', ' : ''}${sizeText(got[0].size || 0)}`) : bf.d;
+      const got = slotFiles(mine, bf), ok = got.filter((f) => !slotProblem(bf, f.size || 0));
+      const wrong = got.length && !ok.length ? slotProblem(bf, got[0].size || 0) : null;
+      const row = el('div', 'file'), info = el('div');
+      info.append(el('b', null, bf.f), el('span', 'chip ' + (ok.length ? 'ok' : wrong || bf.req ? 'need' : 'opt'), ok.length ? 'Added' : wrong ? 'Wrong file' : bf.req ? 'Needed' : 'Optional'));
+      let detail = bf.d;
+      if (wrong) detail = `That isn’t ${bf.f}: ${wrong}. Remove it and add the real one.`;
+      else if (ok.length > 1) detail = `${ok.map((f) => f.name).join(', ')}, ${sizeText(ok.reduce((n, f) => n + (f.size || 0), 0))}`;
+      else if (ok.length) detail = bf.folder ? `${ok.length} files, ${sizeText(ok.reduce((n, f) => n + (f.size || 0), 0))}` : `${ok[0].name !== bf.f ? ok[0].name + ', ' : ''}${sizeText(ok[0].size || 0)}`;
       info.append(el('div', 'm', detail));
       const acts = el('div', 'acts');
-      if (got.length) acts.append(btn('small', 'Remove', async () => { for (const f of got) await DB.del('files', f.key); files = files.filter((x) => !got.includes(x)); renderFiles(); toast('Removed ' + bf.f); }));
+      if (got.length) acts.append(btn('small', 'Remove', remove(got, bf.f)));
       else acts.append(btn('small', bf.folder ? 'Add folder' : 'Add', () => pickSystem(bf)));
       row.append(info, acts); list.append(row);
     }
@@ -263,7 +283,9 @@ function renderFiles() {
       const row = el('div', 'file'), info = el('div');
       info.append(el('b', null, f.name), el('div', 'm', sizeText(f.size || 0) + ', added ' + ago(f.added)));
       const acts = el('div', 'acts');
-      acts.append(btn('small', 'Remove', async () => { await DB.del('files', f.key); files = files.filter((x) => x !== f); renderFiles(); toast('Removed ' + f.name); }));
+      // an archive added before archives were opened automatically: open it now
+      if (ARCHIVE.test(f.name)) acts.append(btn('small', 'Unpack', async () => { if (await addSystemFiles([[new File([f.blob], f.name), null]])) await remove([f], f.name)(); }));
+      acts.append(btn('small', 'Remove', remove([f], f.name)));
       row.append(info, acts); list.append(row);
     }
     g.append(list); box.append(g);
@@ -274,21 +296,59 @@ function renderFiles() {
 }
 let sysTarget = null;
 function pickSystem(bf) { sysTarget = bf; const i = bf && bf.folder ? $('#sysfolder') : $('#sysfile'); i.value = ''; i.click(); }
-// one record per file; a named slot renames the file to what the emulator expects
-async function addSystemFiles(pairs, c = current) {
+
+// Zip, 7z and rar files are opened, and each file inside goes to the slot it's named after
+// (a pack with USA/IPL.bin, EUR/IPL.bin and JAP/IPL.bin fills the GameCube IPL.bin slot).
+async function expandArchives(pairs, c) {
+  const out = [];
   for (const [f, bf] of pairs) {
+    if (bf && bf.folder) { out.push([f, bf, null]); continue; }
+    let entries = null;
+    try { entries = await S.unpack(f); } catch (e) { toast(`Couldn’t open ${f.name}: ${e.message}`); continue; }
+    if (!entries) { out.push([f, bf, null]); continue; }
+    if (!entries.length) { toast(`${f.name} is empty`); continue; }
+    const slots = c.bios || [];
+    for (const e of entries) {
+      const file = new File([e.bytes], e.name.split('/').pop());
+      const match = slots.find((b) => !b.folder && b.f.toLowerCase() === base(e.name));
+      const target = match || (bf && entries.length === 1 ? bf : null);
+      out.push([file, target, e.name]);
+    }
+  }
+  return out;
+}
+// one record per file; a named slot renames the file to what the emulator expects.
+// Returns how many files were added.
+async function addSystemFiles(pairs, c = current) {
+  toast(pairs.some(([f]) => ARCHIVE.test(f.name)) ? 'Opening the archive' : 'Adding');
+  const list = await expandArchives(pairs, c);
+  let added = 0; const notes = [], asGames = [];
+  for (const [f, bf, path] of list) {
+    if (bf && !bf.folder) {
+      const problem = slotProblem(bf, f.size);
+      if (problem) {
+        if (c.ext.includes(extOf(f.name)) && f.size > 4 * 1048576) asGames.push(f); // a game picked by mistake
+        else notes.push(`That isn’t ${bf.f}: ${problem}.`);
+        continue;
+      }
+    }
     const rel = f.webkitRelativePath || '';
     let name = f.name, key;
     if (bf && bf.folder) { name = rel ? rel.split('/').slice(1).join('/') || f.name : f.name; key = `${c.id}/${bf.f || 'folder'}/${name}`; if (bf.loose) name = rel || f.name; }
-    else if (bf && !bf.any) { name = bf.f; key = `${c.id}/${bf.f}`; }
-    else if (bf && bf.any) key = `${c.id}/${bf.f}/${f.name}`;
-    else key = `${c.id}/${f.name}`;
+    else if (bf && !bf.any) { name = path && path.includes('/') ? path : bf.f; key = `${c.id}/${name}`; }
+    else if (bf && bf.any) { name = path || f.name; key = `${c.id}/${bf.f}/${name}`; }
+    else { name = path || f.name; key = `${c.id}/${name}`; }
     const rec = { key, console: c.id, name, slot: bf && !bf.loose ? bf.f : undefined, blob: f, size: f.size, added: Date.now() };
     await DB.put('files', rec);
     files = files.filter((x) => x.key !== rec.key).concat(rec);
+    added++;
   }
   renderFiles();
-  toast(pairs.length === 1 ? `Added ${pairs[0][1] && !pairs[0][1].any && !pairs[0][1].folder ? pairs[0][1].f : pairs[0][0].name}` : `Added ${pairs.length} system files`);
+  if (asGames.length) { await addGames(asGames, false, c); toast(`That’s a game, not a system file, so it went to Your games.`); }
+  else if (notes.length) toast(notes[0] + ' Games go under Add games.');
+  else if (added === 1) toast(`Added ${list[0][1] && !list[0][1].any && !list[0][1].folder ? list[0][1].f : list[0][0].name}`);
+  else if (added) toast(`Added ${added} system files`);
+  return added;
 }
 $('#sysfile').addEventListener('change', () => { const f = $('#sysfile').files[0]; if (f) addSystemFiles([[f, sysTarget]]); });
 $('#sysfolder').addEventListener('change', () => { const l = Array.from($('#sysfolder').files || []); if (l.length) addSystemFiles(l.map((f) => [f, sysTarget])); });
@@ -355,7 +415,7 @@ async function handleDrop(list) {
     const ext = extOf(f.name), slot = (current.bios || []).find((b) => !b.folder && !b.any && b.f.toLowerCase() === f.name.toLowerCase());
     if (slot) sys.push([f, slot]);
     else if (current.ext.includes(ext) || ext === 'zip' || ext === '7z' || SHEET.test(f.name)) gamesL.push(f);
-    else if (/^(keys|pup|rap|rom|dat|txt|nca|edat|bin)$/.test(ext)) sys.push([f, null]);
+    else if (/^(keys|pup|rap|rom|dat|txt|nca|edat|bin|rar)$/.test(ext)) sys.push([f, null]); // a .rar is usually a BIOS pack
     else gamesL.push(f);
   }
   if (sys.length) await addSystemFiles(sys);

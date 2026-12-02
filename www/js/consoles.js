@@ -80,11 +80,8 @@ const CONSOLES = [
   { id: '3do', name: '3DO', full: '3DO Interactive Multiplayer', short: '3DO', core: '3do', color: '#c3c8d4', ext: ['iso', 'cue', 'chd', 'zip'], aspect: 4 / 3,
     pad: { left: ['dpad'], face: [b(1, 'A', 0, 0.8, GREY), b(0, 'B', 1, 0.4, GREY), b(8, 'C', 2, 0, GREY)], shoulders: [{ i: 10, t: 'L' }, { i: 11, t: 'R' }], center: [{ i: 2, t: 'Stop' }, { i: 3, t: 'Play' }] },
     bios: [{ f: 'panafz10.bin', d: '3DO BIOS', req: true }] },
-  { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3,
-    note: 'Keep the arcade zip file name unchanged (for example ssprint.zip). If a game doesn’t start, switch it to MAME 2003-Plus under Your games',
-    cores: ARCADE_CORES, pad: ARCADE_PAD },
-  { id: 'mame', name: 'MAME', full: 'Arcade (MAME 2003-Plus)', short: 'MAME', core: 'mame2003_plus', color: '#9fd8ff', ext: ['zip', '7z'], aspect: 4 / 3,
-    note: 'Keep the zip file name unchanged (for example ssprint.zip). MAME 2003-Plus is built on MAME 0.78, so very new romsets may be missing files. If a game doesn’t start, switch it to FinalBurn Neo under Your games',
+  { id: 'arcade', name: 'Arcade', full: 'Arcade (FinalBurn Neo and MAME 2003-Plus)', short: 'ARC', core: 'arcade', color: '#ffe066', ext: ['zip', '7z'], aspect: 4 / 3,
+    note: 'Keep each zip named after its game (for example ssprint.zip). Games start on FinalBurn Neo and move to MAME 2003-Plus by themselves if they don’t run there; you can also pick the emulator under Your games',
     cores: ARCADE_CORES, pad: ARCADE_PAD },
 ];
 
@@ -95,7 +92,7 @@ const EXTRA = [
   { id: 'gamecube', name: 'GameCube', full: 'Nintendo GameCube', short: 'GCN', color: '#a89bff', ext: ['iso', 'gcm', 'rvz', 'ciso', 'gcz', 'dol', 'elf'], aspect: 4 / 3, soon: true,
     pad: { left: ['stick', 'dpad'], face: [b(8, 'A', 0.7, 0.9, MINT, 1.3), b(0, 'B', -0.35, 1.45, CORAL, 0.8), b(9, 'X', 1.75, 0.55, GREY, 0.8), b(1, 'Y', 0.55, -0.25, GREY, 0.8)],
       shoulders: [{ i: 12, t: 'L' }, { i: 11, t: 'Z' }, { i: 13, t: 'R' }], center: [start()] },
-    bios: [{ f: 'IPL.bin', d: 'Boot menu from your console', type: 'BIOS' }] },
+    bios: [{ f: 'IPL.bin', d: 'Boot menu from your console (2 MB). A zip or rar with USA, EUR and JAP copies works too', type: 'BIOS', size: 2097152 }] },
   { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true,
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'x' }, { i: 1, t: 'y' }, { i: 8, t: 'a' }, { i: 0, t: 'b' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), { i: 14, t: 'Home' }, start('+')] },
     bios: [{ f: 'NAND backup folder', d: 'System menu and saves from your console', type: 'Firmware', folder: true }] },
@@ -126,6 +123,7 @@ for (const c of EXTRA) c.extra = true;
 const ALL = [...CONSOLES, ...EXTRA];
 for (const c of ALL) for (const f of c.bios || []) f.type = f.type || 'BIOS';
 const byId = {}; for (const c of ALL) byId[c.id] = c;
+byId.mame = byId.arcade; // build 12 briefly had a separate MAME console; its games now live under Arcade
 // which consoles show on the shelf: the standard set plus any the person added, minus any they hid
 const shelf = () => {
   const st = (G.SALINK.store && G.SALINK.store.get('shelf', null)) || {};
