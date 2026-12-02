@@ -91,12 +91,13 @@ async function download(remote) {
   const prog = { done: 0, count: need.length, bytes: 0, total };
   set({ status: 'downloading', remote, progress: prog });
   const queue = need.slice();
+  let failed = false;
   const worker = async () => {
-    while (queue.length) {
+    while (queue.length && !failed) {
       const [p, , size] = queue.shift();
       if (!(await c.match(ROOT + p))) { // a half-finished earlier try keeps what it got
         const r = await fetch(UPDATE_BASE + encPath(p), { cache: 'no-store' });
-        if (!r.ok) throw new Error(`couldn’t download ${p}`);
+        if (!r.ok) { failed = true; throw new Error(`couldn’t download ${p}`); }
         // raw.githubusercontent.com labels everything as plain text; give each file its real type
         await c.put(ROOT + p, new Response(await r.blob(), { headers: { 'Content-Type': mime(p) } }));
       }
@@ -127,14 +128,17 @@ async function saveOffline() {
     const prog = { done: 0, count: list.length, bytes: 0, total };
     set({ progress: prog });
     const queue = list.slice();
+    let failed = false;
     const worker = async () => {
-      while (queue.length) {
+      while (queue.length && !failed) {
         const [p, size] = queue.shift();
         const c = /^(ejs|fonts)\//.test(p) || (/^free\//.test(p) && !/^free\/(catalog\.json|licenses\/)/.test(p)) ? big : shell;
         if (c === shell || !(await c.match(ROOT + p))) {
-          const r = await fetch(ROOT + encPath(p) + '?bundled=1', { cache: 'no-cache' }); // ?bundled skips the worker
-          if (!r.ok) throw new Error(`couldn’t download ${p}`);
-          await c.put(ROOT + p, r);
+          let r;
+          try { r = await fetch(ROOT + encPath(p) + '?bundled=1', { cache: 'no-cache' }); } // ?bundled skips the worker
+          catch (e) { failed = true; throw new Error('the connection dropped'); }
+          if (r.ok) await c.put(ROOT + p, r); // a file the site doesn't have isn't needed
+          else if (r.status !== 404) { failed = true; throw new Error(`couldn’t download ${p}`); }
         }
         prog.done++; prog.bytes += size || 0; set({ progress: prog });
       }

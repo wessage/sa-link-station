@@ -10,8 +10,9 @@ const SKIP = new Set(['js/build-info.js', 'app-update.json', 'sw.js', 'ejs-manif
 const files = [], ejsFiles = [];
 for (const f of walk(www).sort()) {
   const p = rel(f), size = fs.statSync(f).size;
+  if (p.split('/').some((seg) => seg.startsWith('.'))) continue; // hidden files aren't published
   if (p.startsWith('ejs/')) { ejsFiles.push([p, size]); continue; }
-  if (SKIP.has(p) || p.startsWith('.')) continue;
+  if (SKIP.has(p)) continue;
   files.push([p, crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 12), size]);
 }
 const out = { version: Number(process.env.BUILD_NUMBER) || 0, ejsVersion: process.env.EJS_VERSION || '', native: Number(process.env.NATIVE_VERSION) || 1, files, ejsFiles };
