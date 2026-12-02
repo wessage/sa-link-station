@@ -7,6 +7,7 @@ final class SaLinkOsNative {
     private SaLinkOsNative() {}
 
     static native void nativeLogFile(String path);
+    static native void nativeLog(String line);
     /** Loads the emulator and the game. Returns null when it's running, otherwise a message for the player. */
     static native String nativeLoad(String core, String game, String systemDir, String saveDir, String sramPath, String[] options);
     static native void nativeContextReset();

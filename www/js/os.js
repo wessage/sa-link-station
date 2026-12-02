@@ -89,7 +89,15 @@ function showError(text) {
   closeMenu(true); showPad(false); $('#obar').hidden = true;
   status(`${info.title} didn’t start`, text, [
     { label: 'Back to games', on: () => B.action('quit-nosave') },
-    { label: 'Show details', ghost: true, on: () => showLog($('#stLog')) },
+  ]);
+  showLog($('#stLog')); // the emulator's own words, so a screenshot shows what went wrong
+}
+// Android lets an app read a game file by its path only with "All files access"
+function askFiles() {
+  busyText = null;
+  status('Allow access to your games', `${info.engine || 'SA LINK OS'} reads ${info.title} straight from your phone’s storage. Android calls this permission “All files access”. Tap Allow, turn it on for SA LINK STATION, then come back here.`, [
+    { label: 'Allow', on: () => B.action('allow-files') },
+    { label: 'Back to games', ghost: true, on: () => B.action('quit-nosave') },
   ]);
 }
 let busyText = null;
@@ -163,6 +171,7 @@ window.osEvent = (e) => {
   if (!e) return;
   if (e.type === 'status') { if (e.text) showStatus(e.text); else if (busyText) showStatus(null); }
   else if (e.type === 'error') showError(e.text);
+  else if (e.type === 'files') askFiles();
   else if (e.type === 'ready') { if (e.aspect > 0.2) aspect = e.aspect; showStatus(null); layout(); }
   else if (e.type === 'toast') toast(e.text);
   else if (e.type === 'back') { if (menuOpen) closeMenu(); else openMenu(); }
@@ -172,6 +181,7 @@ window.osEvent = (e) => {
   }
 };
 if (info.failed) showError(info.error || 'Something went wrong.');
+else if (info.needsFiles) askFiles();
 else if (!info.loaded) showStatus(info.status || 'Starting');
 B.ready();
 })();

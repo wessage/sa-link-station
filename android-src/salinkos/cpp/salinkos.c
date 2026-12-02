@@ -331,9 +331,26 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 }
 
 /* ---------- what the core may ask for ---------- */
+/* the core's last complaint, shown to the player if the game doesn't start */
+static char core_err[256];
+static int core_err_level;
 static void core_log(enum retro_log_level level, const char *fmt, ...) {
    va_list ap; va_start(ap, fmt);
    if (level == RETRO_LOG_DEBUG) { va_end(ap); return; }
+   if (level >= RETRO_LOG_WARN) {
+      char line[256];
+      va_list aq; va_copy(aq, ap);
+      vsnprintf(line, sizeof line, fmt, aq);
+      va_end(aq);
+      /* a message box the emulator wanted to show says the most; then errors; then warnings */
+      int rank = strstr(line, "popup") ? 9 : (int)level;
+      if (rank >= core_err_level) {
+         snprintf(core_err, sizeof core_err, "%s", line);
+         size_t n = strlen(core_err);
+         while (n && (core_err[n - 1] == '\n' || core_err[n - 1] == '\r' || core_err[n - 1] == ' ')) core_err[--n] = 0;
+         core_err_level = rank;
+      }
+   }
    int prio = level >= RETRO_LOG_ERROR ? ANDROID_LOG_ERROR : level == RETRO_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO;
    vlog(prio, "SALINKOS-core", fmt, ap);
    va_end(ap);
@@ -536,8 +553,11 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
       gi.data = game_data;
       fclose(f);
    }
+   core_err[0] = 0; core_err_level = 0;
    if (!core.load_game(&gi)) {
-      snprintf(err, sizeof err, "%s", message[0] ? message : "The emulator couldn't open this game. Check that the file isn't damaged and that any BIOS it needs is added under Setup.");
+      if (message[0]) snprintf(err, sizeof err, "%s", message);
+      else if (core_err[0]) snprintf(err, sizeof err, "The emulator couldn't open this game. It said: %s", core_err);
+      else snprintf(err, sizeof err, "The emulator couldn't open this game. Check that the file isn't damaged and that any BIOS it needs is added under Setup.");
       goto fail;
    }
    core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
@@ -574,6 +594,11 @@ JNIEXPORT void JNICALL JNI(nativeLogFile)(JNIEnv *env, jclass cls, jstring jpath
    if (logf) fclose(logf);
    logf = fopen(path, "w");
    pthread_mutex_unlock(&log_mx);
+}
+JNIEXPORT void JNICALL JNI(nativeLog)(JNIEnv *env, jclass cls, jstring jline) {
+   (void)cls;
+   char line[1024]; copy_str(env, jline, line, sizeof line);
+   LOGI("%s", line);
 }
 /* x, y, width, height of the last drawn frame, for the Continue playing picture */
 JNIEXPORT jboolean JNICALL JNI(nativeViewport)(JNIEnv *env, jclass cls, jintArray out) {

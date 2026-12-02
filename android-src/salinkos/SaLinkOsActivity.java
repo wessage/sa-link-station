@@ -21,7 +21,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import android.os.Environment;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.system.Os;
 import android.util.Base64;
 import android.util.Log;
@@ -40,6 +42,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -73,6 +76,8 @@ public class SaLinkOsActivity extends Activity {
     private GLSurfaceView gl;
     private ParcelFileDescriptor pfd;
     private File osDir, sysDir, saveDir, stateDir, gameLink;
+    private volatile String gamePath;
+    private volatile boolean awaitingFiles, askedFiles;
     private String consoleId, title, gameId, engine, coreLib, uriText, fileName, prefsJson, sramPath;
     private String[] sysZips, defaultOptions;
     private boolean resume;
@@ -169,15 +174,38 @@ public class SaLinkOsActivity extends Activity {
                 mark.createNewFile();
             }
             setStatus("Opening " + title);
+            if (pfd != null) { try { pfd.close(); } catch (Exception e) { /* reopening */ } }
             pfd = getContentResolver().openFileDescriptor(Uri.parse(uriText), "r");
             if (pfd == null) throw new Exception("open");
-            String ext = "bin";
-            if (fileName != null && fileName.lastIndexOf('.') > 0) ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
-            gameLink = new File(getCacheDir(), "game." + ext);
-            gameLink.delete();
-            // emulators pick how to read a game from its file name, so it gets a name with the right ending
-            // that points at the already-open file
-            Os.symlink("/proc/self/fd/" + pfd.getFd(), gameLink.getPath());
+            String fd = "/proc/self/fd/" + pfd.getFd();
+            String real = null;
+            try { real = storagePath(Os.readlink(fd)); } catch (Exception e) { /* not a plain file */ }
+            note("game: " + fileName + " -> " + real + (Build.VERSION.SDK_INT >= 30 ? ", all files access " + Environment.isExternalStorageManager() : ""));
+            if (real != null && readable(real)) {
+                // the game's own path: emulators can also open the files next to it (.gdi and .cue tracks)
+                gamePath = real;
+            } else {
+                String ext = "bin";
+                if (fileName != null && fileName.lastIndexOf('.') > 0) ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
+                gameLink = new File(getCacheDir(), "game." + ext);
+                gameLink.delete();
+                // emulators pick how to read a game from its file name, so it gets a name with the right ending
+                // that points at the already-open file
+                Os.symlink(fd, gameLink.getPath());
+                if (readable(gameLink.getPath())) gamePath = gameLink.getPath();
+            }
+            if (gamePath == null) {
+                if (real == null) {
+                    fail(title + " is in cloud storage or an app SA LINK OS can’t read from. Download it to your phone’s storage, then remove it here and add it again from there.");
+                    return;
+                }
+                // Android only lets an app read a game by its path with "All files access"
+                note("game file can't be read by path: asking for All files access");
+                awaitingFiles = true;
+                event("{\"type\":\"files\"}");
+                return;
+            }
+            note("game path: " + gamePath);
         } catch (SecurityException e) {
             fail("SA LINK STATION lost permission to read this game. Go back, remove it and add it again.");
             return;
@@ -187,6 +215,42 @@ public class SaLinkOsActivity extends Activity {
             return;
         }
         ui.post(this::startGl);
+    }
+
+    /** The path apps use for a file in shared storage, from the path its open file descriptor shows. */
+    private static String storagePath(String p) {
+        if (p == null || !p.startsWith("/")) return null;
+        int at = p.indexOf("/emulated/");
+        if (at >= 0 && !p.startsWith("/storage/")) {
+            String rest = p.substring(at + "/emulated/".length()); // 0/Download/...
+            return "/storage/emulated/" + rest;
+        }
+        if (p.startsWith("/data/media/")) return "/storage/emulated/" + p.substring("/data/media/".length());
+        if (p.startsWith("/mnt/media_rw/")) return "/storage/" + p.substring("/mnt/media_rw/".length());
+        if (p.startsWith("/storage/") || p.startsWith("/sdcard/")) return p;
+        return new File(p).isFile() ? p : null;
+    }
+    private static boolean readable(String path) {
+        try (FileInputStream in = new FileInputStream(path)) { return in.read() >= 0; } catch (Exception e) { return false; }
+    }
+    private void note(String s) { Log.i(TAG, s); try { SaLinkOsNative.nativeLog(s); } catch (Throwable t) { /* no log */ } }
+
+    private void askForFiles() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()));
+                try { startActivity(i); } catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            } else {
+                requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE }, 7);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "files permission", e);
+        }
+    }
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 7 && awaitingFiles) { awaitingFiles = false; new Thread(this::prepare, "salinkos-prepare").start(); }
     }
 
     private static void unzip(AssetManager am, String asset, File dest) throws Exception {
@@ -209,7 +273,7 @@ public class SaLinkOsActivity extends Activity {
 
     // ---------- the game ----------
     private void startGl() {
-        if (isFinishing()) return;
+        if (isFinishing() || gl != null) return;
         gl = new GLSurfaceView(this);
         gl.setEGLContextClientVersion(3);
         gl.setPreserveEGLContextOnPause(true);
@@ -243,7 +307,7 @@ public class SaLinkOsActivity extends Activity {
             setStatus("Starting " + engine);
             String err;
             try {
-                err = SaLinkOsNative.nativeLoad(coreLib, gameLink.getPath(), sysDir.getPath(), saveDir.getPath(), sramPath, options());
+                err = SaLinkOsNative.nativeLoad(coreLib, gamePath, sysDir.getPath(), saveDir.getPath(), sramPath, options());
             } catch (Throwable t) {
                 Log.e(TAG, "load", t);
                 err = "The emulator couldn’t start: " + t;
@@ -351,6 +415,10 @@ public class SaLinkOsActivity extends Activity {
         immersive();
         if (gl != null) gl.onResume();
         bgPaused = false;
+        if (awaitingFiles && askedFiles) { // back from the All files access screen: try again
+            awaitingFiles = false; askedFiles = false;
+            new Thread(this::prepare, "salinkos-prepare").start();
+        }
         if (loaded) updatePause();
     }
     @Override
@@ -575,6 +643,7 @@ public class SaLinkOsActivity extends Activity {
                 o.put("loaded", loaded); o.put("failed", failed); o.put("status", status); o.put("error", error);
                 o.put("aspect", loaded ? SaLinkOsNative.nativeAspect() : 0);
                 o.put("hasAuto", stateFile("auto").exists());
+                o.put("needsFiles", awaitingFiles);
                 JSONArray slots = new JSONArray();
                 for (int n = 1; n <= 4; n++) { File f = stateFile(String.valueOf(n)); slots.put(f.exists() ? f.lastModified() : 0); }
                 o.put("slots", slots);
@@ -610,6 +679,7 @@ public class SaLinkOsActivity extends Activity {
         switch (a) {
             case "quit": quit(true); return;
             case "quit-nosave": quit(false); return;
+            case "allow-files": askedFiles = true; askForFiles(); return;
             case "menu-open": menuPaused = true; if (loaded) updatePause(); return;
             case "menu-close": menuPaused = false; if (loaded) updatePause(); return;
             case "pause": touchPaused = true; if (loaded) updatePause(); return;

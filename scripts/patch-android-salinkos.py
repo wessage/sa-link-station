@@ -57,4 +57,13 @@ if 'SaLinkOsActivity' not in m:
     if not n:
         sys.exit('AndroidManifest.xml: no </application>')
     open(manifest, 'w', encoding='utf-8').write(m)
-print('manifest: SaLinkOsActivity in process :os')
+# SA LINK OS reads games by their path in the phone's storage (also the track files next to a .gdi or .cue),
+# which Android allows only with "All files access" (Android 11+) or storage access (older versions)
+perms = ['<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
+         '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />']
+m = open(manifest, encoding='utf-8').read()
+add = ''.join('    ' + p + '\n' for p in perms if p.split('"')[1] not in m)
+if add:
+    m = re.sub(r'(\s*)<application', lambda x: '\n' + add + '\n    <application', m, count=1)
+    open(manifest, 'w', encoding='utf-8').write(m)
+print('manifest: SaLinkOsActivity in process :os, storage permissions')
