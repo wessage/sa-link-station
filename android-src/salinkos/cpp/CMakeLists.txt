@@ -32,6 +32,7 @@ target_compile_options(salinkrar PRIVATE -O2 -std=c++11 -fexceptions -w)
 target_link_libraries(salinkrar log)
 
 # SA LINK OS NES: our own NES core (nes/), a libretro core like the downloaded ones
-add_library(salinknes_libretro_android SHARED nes/cpu.c nes/ppu.c nes/apu.c nes/cart.c nes/libretro.c)
+add_library(salinknes_libretro_android SHARED nes/cpu.c nes/ppu.c nes/apu.c nes/cart.c nes/libretro.c
+  nes/boards_nintendo.c nes/boards_konami.c nes/boards_namco.c nes/boards_others.c)
 target_compile_options(salinknes_libretro_android PRIVATE -O3 -Wall -fvisibility=hidden)
 target_link_libraries(salinknes_libretro_android m)
