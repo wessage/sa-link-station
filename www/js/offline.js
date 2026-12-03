@@ -49,6 +49,15 @@ async function initApp() {
   const had = store.get('appVersion', 0);
   if (had && bundled.version > had) setTimeout(() => S.toast && S.toast(`Updated to build ${bundled.version}`), 800);
   store.set('appVersion', bundled.version);
+  // a big update found earlier: show it straight away. Android restarts the app when "Allow from this
+  // source" is switched on, so an update that was waiting for that carries on by itself.
+  const pend = store.get('pendingUpdate', null);
+  if (pend && pend.version > bundled.version) {
+    set({ status: 'install', remote: pend });
+    if (store.get('updateWanted', 0) === pend.version && selfUpdate()) {
+      callUpdate('canInstall').then((c) => { if (c && c.allowed) installUpdate(); }).catch(() => {});
+    }
+  } else if (pend) { store.set('pendingUpdate', null); store.set('updateWanted', 0); }
   const ov = store.get('overlay', null);
   if (ov && ov.version <= bundled.version) {
     // a newer app was installed: its built-in files win over the update downloaded for the old one
@@ -87,7 +96,7 @@ async function check(manual) {
     const newEmulators = ejsKey(remote) !== ejsKey(b);
     if (!(remote.version > running())) { set({ status: newEmulators ? 'install' : 'current', remote }); return; }
     const needsInstall = newEmulators || (remote.native || 1) > (b.native || 1) || store.get('swOK', null) !== true;
-    if (needsInstall) { set({ status: 'install', remote }); return; }
+    if (needsInstall) { store.set('pendingUpdate', remote); set({ status: 'install', remote }); return; }
     await download(remote);
     if (!manual) S.toast && S.toast(`Updated to build ${remote.version}`);
   } catch (e) {
@@ -139,17 +148,18 @@ async function installUpdate() {
   if (!selfUpdate()) { location.href = APK_URL; return; }
   try {
     const can = await callUpdate('canInstall');
-    if (!can || !can.allowed) { set({ status: 'allow' }); return; }
+    if (!can || !can.allowed) { store.set('updateWanted', st.remote.version); set({ status: 'allow' }); return; }
   } catch (e) { location.href = APK_URL; return; } // this app version can't install updates itself yet
   listenUpdate();
+  store.set('updateWanted', st.remote.version);
   set({ status: 'fetching', progress: { bytes: 0, total: 0 }, msg: '' });
   try {
     const r = await callUpdate('install', { url: APK_URL });
-    if (r && r.status === 'cancelled') { set({ status: 'install' }); S.toast && S.toast('Update cancelled. Tap Update when you’re ready.'); }
-    else if (r && r.status === 'failed') set({ status: 'updfailed', msg: r.message || 'Android couldn’t install it' });
+    if (r && r.status === 'cancelled') { store.set('updateWanted', 0); set({ status: 'install' }); S.toast && S.toast('Update cancelled. Tap Update when you’re ready.'); }
+    else if (r && r.status === 'failed') { store.set('updateWanted', 0); set({ status: 'updfailed', msg: r.message || 'Android couldn’t install it' }); }
   } catch (e) {
     if (e && e.code === 'permission') set({ status: 'allow' });
-    else set({ status: 'updfailed', msg: (e && e.message) || 'The download stopped' });
+    else { store.set('updateWanted', 0); set({ status: 'updfailed', msg: (e && e.message) || 'The download stopped' }); }
   }
 }
 // back from the "Install unknown apps" setting: carry on if it was switched on
@@ -172,7 +182,7 @@ function renderBar() {
     say(`Downloading build ${v}`, p.total ? `${pct}%, ${sizeText(p.bytes)} of ${sizeText(p.total)}` : 'Starting the download');
     const b = el('div', 'obar'), f = el('span'); f.style.width = pct + '%'; b.append(f); box.append(b);
   } else if (st.status === 'allow') {
-    say('One more step', 'Android needs your OK once before SA LINK STATION can install its own updates. Turn on “Allow from this source”, then come back here.');
+    say('One more step', 'Android needs your OK once before SA LINK STATION can install its own updates. Turn on “Allow from this source”. If Android restarts the app, the update carries on by itself.');
     act('Open setting', () => callUpdate('allowInstalls').catch(() => { location.href = APK_URL; }));
   } else if (st.status === 'installing') say(`Installing build ${v}`, 'If Android asks, tap Update. SA LINK STATION closes while it’s replaced; open it again if it doesn’t come back by itself.');
   else if (st.status === 'updfailed') { say('The update didn’t finish', st.msg); act('Try again', installUpdate); }

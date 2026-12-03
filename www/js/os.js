@@ -95,7 +95,7 @@ function showError(text) {
 // Android lets an app read a game file by its path only with "All files access"
 function askFiles() {
   busyText = null;
-  status('Allow access to your games', `${info.engine || 'SA LINK OS'} reads ${info.title} straight from your phone’s storage. Android calls this permission “All files access”. Tap Allow, turn it on for SA LINK STATION, then come back here.`, [
+  status('Allow access to your games', `${info.engine || 'SA LINK OS'} reads ${info.title} straight from your phone’s storage. Android calls this permission “All files access”. Tap Allow and turn it on for SA LINK STATION. Android restarts the app when you do; ${info.title} starts again by itself.`, [
     { label: 'Allow', on: () => B.action('allow-files') },
     { label: 'Back to games', ghost: true, on: () => B.action('quit-nosave') },
   ]);
@@ -112,7 +112,7 @@ let menuOpen = false;
 function openMenu() {
   if (menuOpen) return;
   menuOpen = true; releaseAll(); B.action('menu-open');
-  renderSlots(); renderOptions(); $('#mLogText').hidden = true;
+  renderSlots(); renderGraphics(); renderOptions(); $('#mLogText').hidden = true;
   $('#menu').hidden = false; $('#mResume').focus();
 }
 function closeMenu(silent) {
@@ -135,19 +135,37 @@ function renderSlots() {
     r.append(lab, save, load); box.append(r);
   }
 }
+const GFX = [['auto', 'Auto'], ['0', 'Smooth'], ['1', 'Balanced'], ['2', 'Sharp']];
+function renderGraphics() {
+  const now = JSON.parse(B.info() || '{}'), box = $('#mGfx'); box.textContent = '';
+  for (const [v, n] of GFX) {
+    const b = el('button', null, n); b.type = 'button';
+    b.setAttribute('aria-pressed', String((now.graphics || 'auto') === v));
+    b.addEventListener('click', () => {
+      B.action('graphics:' + v);
+      toast(v === 'auto' ? 'Auto: graphics fit this device and go down if the game runs slow' : `${n} graphics. Some changes show after a moment.`);
+      setTimeout(() => { renderGraphics(); renderOptions(); }, 400);
+    });
+    box.append(b);
+  }
+  const lv = ['smooth', 'balanced', 'sharp'][now.level];
+  $('#mGfxNow').textContent = (now.graphics === 'auto' && lv ? `Now on ${lv}. ` : '') + (now.gpu ? `Graphics chip: ${now.gpu.split(' / ')[0]}` : '');
+}
 function renderOptions() {
   const box = $('#mOpts'); box.textContent = '';
   const lines = String(B.options() || '').split('\n').filter(Boolean);
   $('#mOptHint').hidden = !lines.length;
   if (!lines.length) { box.append(el('p', 'hint', 'This emulator has no settings to change.')); return; }
   for (const line of lines) {
-    const [key, desc, cur, ...vals] = line.split('|');
+    const [key, desc, cur, ...vals] = line.split('\t');
     if (!key || vals.length < 2) continue;
     const row = el('label', 'oopt'), sel = el('select');
-    for (const v of vals) { const o = el('option', null, v); o.value = v; sel.append(o); }
+    for (const v of vals) { const [value, label] = v.split('\x1f'); const o = el('option', null, label || value); o.value = value; sel.append(o); }
     sel.value = cur;
-    sel.addEventListener('change', () => { B.setOption(key, sel.value); toast(`${desc}: ${sel.value}`); });
-    row.append(el('span', null, desc || key), sel); box.append(row);
+    // "Graphics > Settings > Internal Resolution" reads as "Internal Resolution"
+    const name = String(desc || key).split(' > ').pop();
+    sel.addEventListener('change', () => { B.setOption(key, sel.value); toast(`${name}: ${sel.options[sel.selectedIndex].text}`); });
+    row.append(el('span', null, name), sel); box.append(row);
   }
 }
 let fast = false;

@@ -158,6 +158,7 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .chk input{width:22px;height:22px;accent-color:var(--sun)}
 .obar{height:10px;border-radius:5px;background:rgba(0,0,0,.3);overflow:hidden;margin:8px 0 4px}
 .obar span{display:block;height:100%;background:var(--mint);transition:width .2s}
+.logpre{font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.35);border-radius:10px;padding:10px;max-height:42vh;overflow:auto;margin:10px 0 0;user-select:text;-webkit-user-select:text}
 /* a big update ready to install (Android) */
 .updbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;margin:0 0 18px;padding:14px 16px;border-radius:16px;border:2px solid var(--sun)}
 .updbar b{font-size:17px}
@@ -261,6 +262,7 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
   <button class="tb x" type="button" data-close aria-label="Close">✕</button>
   <h2 id="infoTitle"></h2>
   <p id="infoText"></p>
+  <pre id="infoPre" class="logpre" hidden></pre>
   <div class="rowbtns" id="infoBtns"></div>
 </div>
 

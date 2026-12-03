@@ -27,6 +27,10 @@ S.salinkos = {
   b64,
   play: (opts) => call('play', opts),
   forget: (gameId) => call('forget', { gameId }).catch(() => {}),
+  /** a game to start again after Android restarted the app (for All files access) */
+  pending: () => (native ? call('pending').catch(() => ({})) : Promise.resolve({})),
+  /** the last game if it didn't close properly, with the emulator's log */
+  lastSession: () => (native ? call('lastSession').catch(() => ({})) : Promise.resolve({})),
   /** Asks the screen to run at a game's frame rate while it plays (0: back to normal), so a 120 or 144 Hz
    * screen doesn't draw every frame two or three times over and heat the device up. */
   frameRate: (hz) => { if (native) call('frameRate', { hz: hz || 0 }).catch(() => {}); },

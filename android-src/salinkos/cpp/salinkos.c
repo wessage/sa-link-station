@@ -13,6 +13,7 @@
  *            rate is (many phones run at 90, 120 or 144 Hz).
  * Everything that touches the core runs on the GLSurfaceView render thread (SaLinkOsActivity).
  */
+#define _GNU_SOURCE /* dladdr, register names */
 #include <jni.h>
 #include <dlfcn.h>
 #include <android/log.h>
@@ -24,6 +25,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <signal.h>
+#include <unistd.h>
+#include <ucontext.h>
 #include "libretro_min.h"
 
 #define TAG "SALINKOS"
@@ -47,6 +51,58 @@ static void vlog(int prio, const char *tag, const char *fmt, va_list ap) {
 }
 static void logp(int prio, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vlog(prio, TAG, fmt, ap); va_end(ap); }
 #define LOGI(...) logp(ANDROID_LOG_INFO, __VA_ARGS__)
+
+/* If the emulator (or anything else in this process) crashes, write where it happened to the log before
+ * Android ends the process, so the next start can say what went wrong. Installed before the emulator is
+ * loaded: emulators that catch their own faults (Dolphin does, for speed) still get them first. */
+static int log_fd = -1;
+static struct sigaction old_sa[32];
+static void put(const char *s) { if (log_fd >= 0) { ssize_t r = write(log_fd, s, strlen(s)); (void)r; } }
+static void describe(const char *what, uintptr_t addr) {
+   char line[400];
+   Dl_info di;
+   if (addr && dladdr((void *)addr, &di) && di.dli_fname) {
+      const char *lib = strrchr(di.dli_fname, '/'); lib = lib ? lib + 1 : di.dli_fname;
+      snprintf(line, sizeof line, "E   %s: %s + 0x%lx%s%s\n", what, lib, (unsigned long)(addr - (uintptr_t)di.dli_fbase),
+               di.dli_sname ? " in " : "", di.dli_sname ? di.dli_sname : "");
+   } else snprintf(line, sizeof line, "E   %s: 0x%lx\n", what, (unsigned long)addr);
+   put(line);
+}
+static void crash_handler(int sig, siginfo_t *info, void *ucv) {
+   ucontext_t *uc = ucv;
+   uintptr_t pc = 0, lr = 0;
+#if defined(__aarch64__)
+   pc = uc->uc_mcontext.pc; lr = uc->uc_mcontext.regs[30];
+#elif defined(__arm__)
+   pc = uc->uc_mcontext.arm_pc; lr = uc->uc_mcontext.arm_lr;
+#elif defined(__x86_64__)
+   pc = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+#endif
+   const char *name = sig == SIGSEGV ? "memory access" : sig == SIGBUS ? "bus error" : sig == SIGILL ? "illegal instruction"
+                    : sig == SIGFPE ? "arithmetic" : sig == SIGABRT ? "abort" : "signal";
+   char line[200];
+   snprintf(line, sizeof line, "E CRASH: %s (signal %d) at address %p\n", name, sig, info ? info->si_addr : NULL);
+   put(line);
+   describe("in", pc);
+   describe("called from", lr);
+   /* hand it on: the earlier handler (or Android's) finishes the crash report */
+   sigaction(sig, &old_sa[sig], NULL);
+   if (sig == SIGABRT) raise(sig);
+}
+static void install_crash_handler(void) {
+   static bool done;
+   if (done) return;
+   done = true;
+   int sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+   for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) {
+      struct sigaction sa;
+      memset(&sa, 0, sizeof sa);
+      sa.sa_sigaction = crash_handler;
+      sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+      sigemptyset(&sa.sa_mask);
+      sigaction(sigs[i], &sa, &old_sa[sigs[i]]);
+   }
+}
 #define LOGE(...) logp(ANDROID_LOG_ERROR, __VA_ARGS__)
 
 /* ---------- the core's entry points ---------- */
@@ -83,7 +139,9 @@ static char message[512];
 
 /* ---------- core options ---------- */
 #define MAX_OPTS 512
-static struct { char *key, *desc, *values, *value; } opts[MAX_OPTS];
+#define MAX_VALS 128
+typedef struct { char *key, *desc, *value, *def; int n; char *vals[MAX_VALS], *labels[MAX_VALS]; } opt_t;
+static opt_t opts[MAX_OPTS];
 static int n_opts;
 static bool opts_dirty;
 static char *over_key[MAX_OPTS], *over_val[MAX_OPTS];
@@ -91,31 +149,111 @@ static int n_over;
 
 static int find_opt(const char *key) { for (int i = 0; i < n_opts; i++) if (!strcmp(opts[i].key, key)) return i; return -1; }
 static const char *find_over(const char *key) { for (int i = 0; i < n_over; i++) if (!strcmp(over_key[i], key)) return over_val[i]; return NULL; }
-static bool value_allowed(const char *values, const char *v) {
-   size_t n = strlen(v);
-   for (const char *p = values; p && *p;) {
-      const char *bar = strchr(p, '|');
-      size_t len = bar ? (size_t)(bar - p) : strlen(p);
-      if (len == n && !strncmp(p, v, n)) return true;
-      p = bar ? bar + 1 : NULL;
+static int value_index(const opt_t *o, const char *v) { for (int j = 0; j < o->n; j++) if (!strcmp(o->vals[j], v)) return j; return -1; }
+static opt_t *begin_opt(const char *key, const char *desc) {
+   int i = find_opt(key);
+   char *keep = NULL;
+   if (i < 0) { if (n_opts >= MAX_OPTS) return NULL; i = n_opts++; memset(&opts[i], 0, sizeof opts[i]); }
+   else { /* registered again (some cores do it when a game loads): keep the value chosen so far */
+      keep = opts[i].value; opts[i].value = NULL;
+      free(opts[i].key); free(opts[i].desc); free(opts[i].def);
+      for (int j = 0; j < opts[i].n; j++) { free(opts[i].vals[j]); free(opts[i].labels[j]); }
+      opts[i].n = 0;
    }
-   return false;
+   opts[i].key = strdup(key);
+   opts[i].desc = strdup(desc && *desc ? desc : key);
+   opts[i].value = keep;
+   return &opts[i];
+}
+static void end_opt(opt_t *o, const char *def) {
+   if (!o) return;
+   if (!o->n) { o->vals[0] = strdup(""); o->labels[0] = NULL; o->n = 1; }
+   o->def = strdup(def && value_index(o, def) >= 0 ? def : o->vals[0]);
+   const char *ov = find_over(o->key);
+   const char *pick = ov && value_index(o, ov) >= 0 ? ov : o->value && value_index(o, o->value) >= 0 ? o->value : o->def;
+   char *v = strdup(pick);
+   free(o->value); o->value = v;
 }
 /* legacy option list: { key, "Description; first|second|third" } — the first value is the default */
 static void set_variables(const struct retro_variable *v) {
    for (; v && v->key; v++) {
       const char *semi = v->value ? strstr(v->value, "; ") : NULL;
-      const char *vals = semi ? semi + 2 : (v->value ? v->value : "");
-      int i = find_opt(v->key);
-      if (i < 0) { if (n_opts >= MAX_OPTS) continue; i = n_opts++; memset(&opts[i], 0, sizeof opts[i]); }
-      else { free(opts[i].key); free(opts[i].desc); free(opts[i].values); free(opts[i].value); }
-      opts[i].key = strdup(v->key);
-      opts[i].desc = semi ? strndup(v->value, (size_t)(semi - v->value)) : strdup(v->key);
-      opts[i].values = strdup(vals);
-      const char *ov = find_over(v->key);
-      if (ov && value_allowed(vals, ov)) opts[i].value = strdup(ov);
-      else { char *first = strdup(vals); char *bar = strchr(first, '|'); if (bar) *bar = 0; opts[i].value = first; }
+      char *desc = semi ? strndup(v->value, (size_t)(semi - v->value)) : strdup(v->key);
+      opt_t *o = begin_opt(v->key, desc);
+      free(desc);
+      if (!o) continue;
+      const char *p = semi ? semi + 2 : (v->value ? v->value : "");
+      while (p && *p && o->n < MAX_VALS) {
+         const char *bar = strchr(p, '|');
+         o->vals[o->n] = bar ? strndup(p, (size_t)(bar - p)) : strdup(p);
+         o->labels[o->n] = NULL;
+         o->n++;
+         p = bar ? bar + 1 : NULL;
+      }
+      end_opt(o, o->n ? o->vals[0] : "");
    }
+}
+/* option list version 1: values with readable labels */
+static void set_core_options(const struct retro_core_option_definition *d) {
+   for (; d && d->key; d++) {
+      opt_t *o = begin_opt(d->key, d->desc);
+      if (!o) continue;
+      for (int j = 0; j < RETRO_NUM_CORE_OPTION_VALUES_MAX && d->values[j].value && o->n < MAX_VALS; j++) {
+         o->vals[o->n] = strdup(d->values[j].value);
+         o->labels[o->n] = d->values[j].label ? strdup(d->values[j].label) : NULL;
+         o->n++;
+      }
+      end_opt(o, d->default_value);
+   }
+}
+static void set_opt(opt_t *o, const char *v) {
+   if (!o || !v || value_index(o, v) < 0 || !strcmp(o->value, v)) return;
+   LOGI("setting %s = %s", o->key, v);
+   free(o->value); o->value = strdup(v); opts_dirty = true;
+}
+
+/* ---------- graphics levels: 0 smooth (fastest), 1 balanced, 2 sharp ----------
+ * Works from what each emulator calls its settings, so it fits Dolphin, PPSSPP and Flycast alike:
+ * internal resolution at 1x, 2x or 3x the emulator's default, and for Dolphin the way it builds shaders. */
+static double first_number(const char *v) {
+   for (const char *p = v; p && *p; p++) if (*p >= '0' && *p <= '9') return strtod(p, NULL);
+   return -1;
+}
+static bool has(const char *s, const char *part) { return s && strstr(s, part) != NULL; }
+static bool is_resolution(const opt_t *o) {
+   return (has(o->key, "efb_scale") || has(o->key, "internal_resolution") || (has(o->key, "resolution") && !has(o->key, "texture") && !has(o->key, "output")));
+}
+static const char *pick_resolution(const opt_t *o, int level) {
+   double base = first_number(o->def);
+   if (base <= 0) return NULL;
+   double want = base * (level + 1), best = 1e18;
+   const char *pick = NULL;
+   for (int j = 0; j < o->n; j++) {
+      double n = first_number(o->vals[j]);
+      if (n <= 0) continue;
+      double d = n > want ? (n - want) * 1.01 : want - n; /* on a tie, the smaller one */
+      if (d < best) { best = d; pick = o->vals[j]; }
+   }
+   return pick;
+}
+static const char *pick_by_label(const opt_t *o, const char *part, const char *fallback) {
+   for (int j = 0; j < o->n; j++) if (has(o->labels[j], part) || has(o->vals[j], part)) return o->vals[j];
+   return fallback && value_index(o, fallback) >= 0 ? fallback : NULL;
+}
+static int graphics_level = -1;
+static void apply_graphics(int level) {
+   if (level < 0) return;
+   graphics_level = level > 2 ? 2 : level;
+   for (int i = 0; i < n_opts; i++) {
+      opt_t *o = &opts[i];
+      if (find_over(o->key)) continue; /* chosen by hand in the emulator settings */
+      const char *v = NULL;
+      if (is_resolution(o)) v = pick_resolution(o, graphics_level);
+      else if (has(o->key, "shader_compilation")) /* no stutter while shaders build */
+         v = graphics_level == 0 ? pick_by_label(o, "Skip", "3") : pick_by_label(o, "Async (Uber", "2");
+      if (v) set_opt(o, v);
+   }
+   LOGI("graphics level %d", graphics_level);
 }
 
 /* ---------- video ---------- */
@@ -405,7 +543,10 @@ static bool environment(unsigned cmd, void *data) {
       return true;
    }
    case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: ((struct retro_rumble_interface *)data)->set_rumble_state = set_rumble; return true;
-   case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: return false; /* cores fall back to the simple option list */
+   case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *(unsigned *)data = 1; return true; /* options with readable labels */
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS: set_core_options((const struct retro_core_option_definition *)data); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL: set_core_options(((const struct retro_core_options_intl *)data)->us); return true;
+   case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: return true;
    case RETRO_ENVIRONMENT_SET_VARIABLES: set_variables((const struct retro_variable *)data); return true;
    case RETRO_ENVIRONMENT_GET_VARIABLE: {
       struct retro_variable *v = data;
@@ -496,7 +637,7 @@ static jstring jstr(JNIEnv *env, const char *in) {
 /* Loads the core and the game. Runs on the render thread with the GL context current.
  * Returns NULL when the game is running, otherwise a message for the player. */
 JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore, jstring jgame, jstring jsys,
-                                          jstring jsave, jstring jsram, jobjectArray joverrides) {
+                                          jstring jsave, jstring jsram, jobjectArray joverrides, jint level) {
    (void)cls;
    static char err[512];
    copy_str(env, jcore, core_path, sizeof core_path);
@@ -553,6 +694,8 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
       gi.data = game_data;
       fclose(f);
    }
+   apply_graphics(level);
+   opts_dirty = false;
    core_err[0] = 0; core_err_level = 0;
    if (!core.load_game(&gi)) {
       if (message[0]) snprintf(err, sizeof err, "%s", message);
@@ -593,7 +736,9 @@ JNIEXPORT void JNICALL JNI(nativeLogFile)(JNIEnv *env, jclass cls, jstring jpath
    pthread_mutex_lock(&log_mx);
    if (logf) fclose(logf);
    logf = fopen(path, "w");
+   log_fd = logf ? fileno(logf) : -1;
    pthread_mutex_unlock(&log_mx);
+   install_crash_handler();
 }
 JNIEXPORT void JNICALL JNI(nativeLog)(JNIEnv *env, jclass cls, jstring jline) {
    (void)cls;
@@ -621,6 +766,7 @@ JNIEXPORT void JNICALL JNI(nativeRect)(JNIEnv *env, jclass cls, jfloat x, jfloat
 }
 
 static int64_t last_ns;
+static volatile unsigned runs_total; /* frames the emulator has run, for the speed check */
 static double acc;
 /* one display refresh: run the core as many times as its own frame rate calls for, then draw */
 JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
@@ -634,6 +780,7 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
       acc += dt * (fast ? 3.0 : 1.0);
       int runs = 0, most = fast ? 4 : 2;
       while (acc >= ft && runs < most) { core.run(); runs++; acc -= ft; }
+      runs_total += (unsigned)runs;
       if (acc > ft * 4) acc = 0;
       if (fbo_resize_pending) { fbo_resize_pending = false; make_fbo(); }
    }
@@ -650,6 +797,7 @@ JNIEXPORT void JNICALL JNI(nativePause)(JNIEnv *env, jclass cls, jboolean p) { (
 JNIEXPORT void JNICALL JNI(nativeFast)(JNIEnv *env, jclass cls, jboolean f) { (void)env; (void)cls; fast = f ? 1 : 0; }
 JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) core.reset(); }
 JNIEXPORT jdouble JNICALL JNI(nativeSampleRate)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.sample_rate; }
+JNIEXPORT jint JNICALL JNI(nativeRuns)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return (jint)runs_total; }
 JNIEXPORT jdouble JNICALL JNI(nativeFps)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.fps; }
 JNIEXPORT jfloat JNICALL JNI(nativeAspect)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return aspect(); }
 JNIEXPORT jboolean JNICALL JNI(nativeShutdown)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return shutdown_requested; }
@@ -700,15 +848,20 @@ static bool state_io(JNIEnv *env, jstring jpath, bool write) {
 JNIEXPORT jboolean JNICALL JNI(nativeSaveState)(JNIEnv *env, jclass cls, jstring path) { (void)cls; return state_io(env, path, true); }
 JNIEXPORT jboolean JNICALL JNI(nativeLoadState)(JNIEnv *env, jclass cls, jstring path) { (void)cls; return state_io(env, path, false); }
 
-/* "key|description|current|value1|value2..." per line, for the Display sheet */
+/* One line per setting: key, description, current value, then each value with its label (value \x1f label),
+ * separated by tabs. For the menu over the game. */
 JNIEXPORT jstring JNICALL JNI(nativeOptions)(JNIEnv *env, jclass cls) {
    (void)cls;
-   size_t cap = 1024, len = 0;
+   size_t cap = 4096, len = 0;
    char *out = malloc(cap); out[0] = 0;
    for (int i = 0; i < n_opts; i++) {
-      size_t need = strlen(opts[i].key) + strlen(opts[i].desc) + strlen(opts[i].value) + strlen(opts[i].values) + 8;
+      opt_t *o = &opts[i];
+      size_t need = strlen(o->key) + strlen(o->desc) + strlen(o->value) + 8;
+      for (int j = 0; j < o->n; j++) need += strlen(o->vals[j]) + (o->labels[j] ? strlen(o->labels[j]) : 0) + 3;
       if (len + need >= cap) { cap = (len + need) * 2; out = realloc(out, cap); }
-      len += (size_t)snprintf(out + len, cap - len, "%s|%s|%s|%s\n", opts[i].key, opts[i].desc, opts[i].value, opts[i].values);
+      len += (size_t)snprintf(out + len, cap - len, "%s\t%s\t%s", o->key, o->desc, o->value);
+      for (int j = 0; j < o->n; j++) len += (size_t)snprintf(out + len, cap - len, "\t%s\x1f%s", o->vals[j], o->labels[j] ? o->labels[j] : o->vals[j]);
+      out[len++] = '\n'; out[len] = 0;
    }
    jstring s = jstr(env, out);
    free(out);
@@ -718,9 +871,11 @@ JNIEXPORT void JNICALL JNI(nativeSetOption)(JNIEnv *env, jclass cls, jstring jke
    (void)cls;
    char key[256], val[256]; copy_str(env, jkey, key, sizeof key); copy_str(env, jval, val, sizeof val);
    int i = find_opt(key);
-   if (i < 0 || !value_allowed(opts[i].values, val)) return;
-   free(opts[i].value); opts[i].value = strdup(val); opts_dirty = true;
+   if (i >= 0) set_opt(&opts[i], val);
 }
+/* graphics level while playing (the automatic tuning, or the menu) */
+JNIEXPORT void JNICALL JNI(nativeGraphics)(JNIEnv *env, jclass cls, jint level) { (void)env; (void)cls; apply_graphics(level); }
+JNIEXPORT jint JNICALL JNI(nativeGraphicsLevel)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return graphics_level; }
 
 /* saves the game's own save memory and shuts the core down; the process exits right after */
 JNIEXPORT void JNICALL JNI(nativeUnload)(JNIEnv *env, jclass cls) {

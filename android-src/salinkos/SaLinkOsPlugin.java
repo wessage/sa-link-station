@@ -98,6 +98,7 @@ public class SaLinkOsPlugin extends Plugin {
         i.putExtra("engine", call.getString("engine", "SA LINK OS"));
         i.putExtra("prefs", call.getString("prefs", "{}"));
         i.putExtra("resume", Boolean.TRUE.equals(call.getBoolean("resume", false)));
+        i.putExtra("graphics", call.getString("graphics", "auto"));
         String[] zips = new String[sys.length()];
         for (int n = 0; n < zips.length; n++) zips[n] = sys.optString(n);
         i.putExtra("sys", zips);
@@ -122,6 +123,7 @@ public class SaLinkOsPlugin extends Plugin {
             r.put("saved", d.getBooleanExtra("saved", false));
             if (d.hasExtra("thumb")) r.put("thumb", d.getStringExtra("thumb"));
             if (d.hasExtra("error")) r.put("error", d.getStringExtra("error"));
+            if (d.hasExtra("graphics")) r.put("graphics", d.getStringExtra("graphics"));
         }
         call.resolve(r);
     }
@@ -157,6 +159,8 @@ public class SaLinkOsPlugin extends Plugin {
                     lp.preferredRefreshRate = best.getRefreshRate();
                 }
                 w.setAttributes(lp);
+                // touching the screen would otherwise push it back up to its fastest rate (Android 15)
+                if (Build.VERSION.SDK_INT >= 35) w.setFrameRateBoostOnTouchEnabled(hz <= 0);
             } catch (Throwable t) {
                 // keep the screen as it is
             }
@@ -167,6 +171,55 @@ public class SaLinkOsPlugin extends Plugin {
     public void frameRate(PluginCall call) {
         preferRefreshRate(getActivity(), call.getFloat("hz", 0f));
         call.resolve();
+    }
+
+    /** A game to start again: Android restarts the app when All files access is switched on for it. */
+    @PluginMethod
+    public void pending(PluginCall call) {
+        android.content.SharedPreferences p = getContext().getSharedPreferences("salinkos", android.content.Context.MODE_PRIVATE);
+        String id = p.getString("retry", null);
+        long at = p.getLong("retryAt", 0);
+        p.edit().remove("retry").remove("retryAt").apply();
+        JSObject r = new JSObject();
+        boolean files = Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager();
+        if (id != null && System.currentTimeMillis() - at < 20 * 60000L && files) r.put("gameId", id);
+        call.resolve(r);
+    }
+
+    /** Did the last game end without closing properly (Android ended it)? Then its log says why. */
+    @PluginMethod
+    public void lastSession(PluginCall call) {
+        File os = new File(getContext().getFilesDir(), "os");
+        File marker = new File(os, "session.txt");
+        JSObject r = new JSObject();
+        if (marker.exists()) {
+            try {
+                String[] lines = new String(readAll(marker), "UTF-8").split("\n");
+                r.put("crashed", true);
+                r.put("title", lines.length > 0 ? lines[0] : "");
+                r.put("console", lines.length > 1 ? lines[1] : "");
+                r.put("engine", lines.length > 2 ? lines[2] : "SA LINK OS");
+                r.put("gameId", lines.length > 3 ? lines[3] : "");
+                File log = new File(os, "last.log");
+                if (log.exists()) {
+                    byte[] all = readAll(log);
+                    int from = Math.max(0, all.length - 6000);
+                    r.put("log", new String(all, from, all.length - from, "UTF-8"));
+                }
+            } catch (Exception e) { /* marker only */ }
+            marker.delete();
+        }
+        call.resolve(r);
+    }
+
+    private static byte[] readAll(File f) throws java.io.IOException {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toByteArray();
+        }
     }
 
     /** Removes a game's saved states, for when the game is removed. */

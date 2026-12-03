@@ -9,7 +9,7 @@ const BUILD = window.SALINK_BUILD || { ejs: false, platform: 'web' };
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 let toastT = 0;
-const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); };
+const toast = (m, ms) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 2200); };
 S.toast = toast;
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 const loadScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('missing ' + src)); document.body.append(s); });
@@ -283,6 +283,10 @@ function startOptions() {
   if (con.keyboard) o.keyboardInput = 'enabled'; // computer keyboards go straight to the emulator
   if (d.shader && d.shader !== 'disabled') o.shader = d.shader;
   if (d.rotation && d.rotation !== '0') o.videoRotation = d.rotation;
+  // MAME shows its own legal notice and "imperfect emulation" screens before each game; go straight to the game
+  if (con.id === 'arcade') {
+    for (const p of ['mame2003-plus', 'mame2003']) { o[p + '_skip_disclaimer'] = 'enabled'; o[p + '_skip_warnings'] = 'enabled'; }
+  }
   return Object.assign(o, (d.opts || {})[coreKey()] || {});
 }
 function setDisplay(patch, coreOpt) {
@@ -410,7 +414,7 @@ $('#keysBtn').addEventListener('click', () => {
 let resumeWanted = false;
 async function onReady() {
   plugins.emit('start', { title: game.title, console: con.id });
-  if (S.salinkos) S.salinkos.frameRate(60); // games run at 60 frames a second: no need for a 120 or 144 Hz screen
+  if (S.salinkos) { S.salinkos.frameRate(60); setTimeout(checkScreenRate, 1500); } // games run at 60 frames a second
   clockOn();
   if (!resumeWanted) return;
   resumeWanted = false;
@@ -419,6 +423,24 @@ async function onReady() {
     await new Promise((r) => setTimeout(r, engine.kind === 'ejs' ? 400 : 0)); // let the core settle first
     try { engine.load(rec.state); toast('Picked up where you left off'); } catch (e) { console.warn(e); }
   }
+}
+// A 60 frames-a-second game on a 144 Hz screen can't show every frame for the same time (144 / 60 = 2.4), so
+// motion stutters. The app asks Android for 60 Hz while a game plays; some devices keep a fixed rate anyway,
+// and then only the device's display setting can fix it.
+function checkScreenRate() {
+  const times = [];
+  const tick = (t) => {
+    times.push(t);
+    if (times.length < 90) { requestAnimationFrame(tick); return; }
+    const gaps = times.slice(1).map((v, i) => v - times[i]).sort((a, b) => a - b);
+    const hz = 1000 / gaps[Math.floor(gaps.length / 2)], ratio = hz / 60;
+    console.log('screen refresh while playing:', hz.toFixed(1), 'Hz');
+    if (hz > 66 && Math.abs(ratio - Math.round(ratio)) > 0.15 && Date.now() - store.get('hzHint', 0) > 864e5) {
+      store.set('hzHint', Date.now());
+      toast(`Your screen is staying at ${Math.round(hz)} Hz, which makes games stutter. For smooth games, set the screen refresh rate to Auto, 60 Hz or 120 Hz in your device’s display settings.`, 9000);
+    }
+  };
+  requestAnimationFrame(tick);
 }
 let saving = null;
 async function autosave() {

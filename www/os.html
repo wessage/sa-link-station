@@ -44,6 +44,9 @@ body::before{display:none}
 .slotrow span{font-weight:600}.slotrow small{display:block;color:var(--dim);font-weight:500}
 .slotrow button{min-height:40px;padding:0 14px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700}
 .slotrow button:disabled{opacity:.4}
+.gfx{display:flex;flex-wrap:wrap;gap:6px}
+.gfx button{min-height:44px;padding:0 16px;border-radius:12px;background:rgba(0,0,0,.24);font-weight:700}
+.gfx button[aria-pressed=true]{background:var(--sun);color:#2a2208}
 .oopt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .oopt span{font-size:14px;font-weight:600}
 .oopt select{height:40px;border:0;border-radius:10px;background:rgba(0,0,0,.3);color:var(--ink);font-weight:600;padding:0 8px;min-width:0}
@@ -79,6 +82,9 @@ body::before{display:none}
     </div>
     <h3 class="msec">Saved states</h3>
     <div id="mSlots"></div>
+    <h3 class="msec">Graphics</h3>
+    <div class="gfx" id="mGfx"></div>
+    <p class="hint" id="mGfxNow"></p>
     <h3 class="msec">Emulator settings</h3>
     <p class="hint" id="mOptHint">Changes are kept for every game on this console. Some only take effect after you quit and start the game again.</p>
     <div id="mOpts"></div>

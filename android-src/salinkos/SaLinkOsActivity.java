@@ -78,6 +78,11 @@ public class SaLinkOsActivity extends Activity {
     private File osDir, sysDir, saveDir, stateDir, gameLink;
     private volatile String gamePath;
     private volatile boolean awaitingFiles, askedFiles;
+    // graphics: "auto" lets SA LINK OS pick a level for this device and lower it if the game runs slow
+    private String graphicsMode = "auto";
+    private volatile int graphicsLevel = 1;
+    private SharedPreferences learned;
+    private String gpu = "";
     private String consoleId, title, gameId, engine, coreLib, uriText, fileName, prefsJson, sramPath;
     private String[] sysZips, defaultOptions;
     private boolean resume;
@@ -91,6 +96,7 @@ public class SaLinkOsActivity extends Activity {
     private int surfW, surfH;
     private final float[] rect = new float[4];
     private boolean touchPaused, menuPaused, bgPaused;
+    private volatile boolean fastOn;
     private String thumbOnExit;
 
     private AudioTrack track;
@@ -116,6 +122,9 @@ public class SaLinkOsActivity extends Activity {
         defaultOptions = it.getStringArrayExtra("options");
         resume = it.getBooleanExtra("resume", false);
         optStore = getSharedPreferences("salinkos-options-" + consoleId, MODE_PRIVATE);
+        learned = getSharedPreferences("salinkos-graphics", MODE_PRIVATE);
+        String gm = it.getStringExtra("graphics");
+        graphicsMode = gm == null || gm.isEmpty() ? "auto" : gm;
 
         osDir = new File(getFilesDir(), "os");
         sysDir = new File(osDir, "system");
@@ -124,6 +133,23 @@ public class SaLinkOsActivity extends Activity {
         sysDir.mkdirs(); saveDir.mkdirs(); stateDir.mkdirs();
         sramPath = new File(saveDir, safe(gameId) + ".srm").getPath();
         SaLinkOsNative.nativeLogFile(new File(osDir, "last.log").getPath());
+        // a Java error in this process is written to the log too, before Android ends it
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(sw));
+            String trace = sw.toString();
+            note("E CRASH (Java) in " + t.getName() + ": " + (trace.length() > 1500 ? trace.substring(0, 1500) : trace));
+            if (prev != null) prev.uncaughtException(t, e);
+        });
+        // while this file exists a game is starting or running; a clean exit removes it (see SaLinkOsPlugin.lastSession)
+        try (FileOutputStream f = new FileOutputStream(new File(osDir, "session.txt"))) {
+            f.write((title + "\n" + consoleId + "\n" + engine + "\n" + gameId).getBytes("UTF-8"));
+        } catch (Exception e) { /* no marker */ }
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); } catch (Exception e) { /* unknown */ }
+        note("device: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + "), "
+            + (mi.totalMem >> 20) + " MB memory" + (Build.VERSION.SDK_INT >= 31 ? ", chip " + Build.SOC_MODEL : "") + ", " + engine + ", " + title);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -279,8 +305,23 @@ public class SaLinkOsActivity extends Activity {
         gl.setEGLContextClientVersion(3);
         gl.setPreserveEGLContextOnPause(true);
         gl.setRenderer(new Renderer());
+        gl.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(android.view.SurfaceHolder h) { surfaceRate(); }
+            @Override public void surfaceChanged(android.view.SurfaceHolder h, int f, int w, int hh) { surfaceRate(); }
+            @Override public void surfaceDestroyed(android.view.SurfaceHolder h) { }
+        });
         gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         root.addView(gl, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** The game's own frame rate, told to the display for this surface too (Android 11+). */
+    private volatile float targetHz = 60f;
+    private void surfaceRate() {
+        if (Build.VERSION.SDK_INT < 30 || gl == null) return;
+        try {
+            android.view.Surface sf = gl.getHolder().getSurface();
+            if (sf != null && sf.isValid()) sf.setFrameRate(targetHz, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        } catch (Throwable t) { /* keep the screen's rate */ }
     }
 
     private String[] options() {
@@ -306,9 +347,12 @@ public class SaLinkOsActivity extends Activity {
         }
         private void load() {
             setStatus("Starting " + engine);
+            try { gpu = String.valueOf(GLES30.glGetString(GLES30.GL_RENDERER)) + " / " + GLES30.glGetString(GLES30.GL_VERSION); } catch (Exception e) { gpu = ""; }
+            graphicsLevel = startLevel();
+            note("gpu: " + gpu + ", graphics " + graphicsMode + " -> level " + graphicsLevel);
             String err;
             try {
-                err = SaLinkOsNative.nativeLoad(coreLib, gamePath, sysDir.getPath(), saveDir.getPath(), sramPath, options());
+                err = SaLinkOsNative.nativeLoad(coreLib, gamePath, sysDir.getPath(), saveDir.getPath(), sramPath, options(), graphicsLevel);
             } catch (Throwable t) {
                 Log.e(TAG, "load", t);
                 err = "The emulator couldn’t start: " + t;
@@ -317,7 +361,11 @@ public class SaLinkOsActivity extends Activity {
             loaded = true;
             double fps = SaLinkOsNative.nativeFps();
             note("frame rate " + fps);
-            if (fps > 20 && fps < 200) SaLinkOsPlugin.preferRefreshRate(SaLinkOsActivity.this, (float) fps);
+            if (fps > 20 && fps < 200) {
+                targetHz = (float) fps;
+                SaLinkOsPlugin.preferRefreshRate(SaLinkOsActivity.this, (float) fps);
+                ui.post(SaLinkOsActivity.this::surfaceRate);
+            }
             optionsText = SaLinkOsNative.nativeOptions();
             resumePending = resume && stateFile("auto").exists();
             startAudio();
@@ -346,11 +394,73 @@ public class SaLinkOsActivity extends Activity {
                 boolean ok = SaLinkOsNative.nativeLoadState(stateFile("auto").getPath());
                 toast(ok ? "Picked up where you left off" : "Couldn’t load your saved progress, so the game started fresh");
             }
+            speedCheck();
             if (frames % 30 == 0) {
                 String m = SaLinkOsNative.nativeMessage();
                 if (m != null && !m.isEmpty()) toast(m);
                 if (SaLinkOsNative.nativeShutdown()) ui.post(() -> quit(false));
             }
+        }
+    }
+
+    // ---------- graphics: a level that suits this device, lowered if the game can't keep up ----------
+    /** How strong this device's graphics chip is: 2 high end, 1 mid range, 0 entry level. */
+    private int deviceTier() {
+        String g = gpu.toLowerCase();
+        long mem = 0;
+        try {
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+            mem = mi.totalMem >> 30;
+        } catch (Exception e) { /* unknown */ }
+        int tier = 1;
+        java.util.regex.Matcher a = java.util.regex.Pattern.compile("adreno[^0-9]*([0-9]{3})").matcher(g);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("mali-g([0-9]{2,3})").matcher(g);
+        if (a.find()) {
+            int n = Integer.parseInt(a.group(1));
+            tier = n >= 730 || (n >= 650 && n < 700) ? 2 : n >= 640 || n >= 710 ? 1 : 0;
+        } else if (m.find()) {
+            int n = Integer.parseInt(m.group(1));
+            tier = n >= 715 || (n >= 710 && g.contains("immortalis")) ? 2 : n >= 76 && n < 100 || n >= 610 ? 1 : 0;
+            if (g.contains("immortalis")) tier = 2;
+        } else if (g.contains("xclipse")) tier = 2;
+        else if (g.contains("powervr")) tier = 0;
+        if (mem > 0 && mem < 4) tier = 0;
+        return tier;
+    }
+    /** The level a game starts at: the player's choice, or for "auto" this device's level and what worked before. */
+    private int startLevel() {
+        if (!"auto".equals(graphicsMode)) {
+            try { return Math.max(0, Math.min(2, Integer.parseInt(graphicsMode))); } catch (Exception e) { return 1; }
+        }
+        int tier = deviceTier();
+        boolean heavy = "gamecube".equals(consoleId) || "wii".equals(consoleId); // the most demanding consoles here
+        int level = heavy ? (tier >= 2 ? 1 : 0) : tier;
+        int seen = learned.getInt(gameId, -1);
+        return seen >= 0 ? Math.min(level, seen) : level;
+    }
+    private long lastCheckNs, loadNs, lastChangeNs;
+    private int lastRuns, slowCount;
+    /** Every 2 seconds: is the game running at full speed? On "auto", three slow checks in a row lower the level. */
+    private void speedCheck() {
+        long now = System.nanoTime();
+        if (loadNs == 0) { loadNs = now; lastCheckNs = now; lastRuns = SaLinkOsNative.nativeRuns(); return; }
+        if (now - lastCheckNs < 2_000_000_000L) return;
+        int runs = SaLinkOsNative.nativeRuns();
+        double secs = (now - lastCheckNs) / 1e9, fps = SaLinkOsNative.nativeFps();
+        double speed = fps > 1 ? (runs - lastRuns) / (secs * fps) : 1;
+        lastCheckNs = now; lastRuns = runs;
+        boolean busy = touchPaused || menuPaused || bgPaused || fastOn || exiting;
+        if (busy || now - loadNs < 20_000_000_000L) { slowCount = 0; return; } // starting up builds shaders: not a fair test
+        if (speed < 0.88) slowCount++; else if (speed > 0.95) slowCount = 0;
+        if (slowCount >= 3 && "auto".equals(graphicsMode) && graphicsLevel > 0 && now - lastChangeNs > 12_000_000_000L) {
+            graphicsLevel--;
+            slowCount = 0; lastChangeNs = now;
+            SaLinkOsNative.nativeGraphics(graphicsLevel);
+            learned.edit().putInt(gameId, graphicsLevel).apply();
+            optionsText = SaLinkOsNative.nativeOptions();
+            note("running at " + Math.round(speed * 100) + "% speed: graphics lowered to level " + graphicsLevel);
+            toast(title + " was running slow, so SA LINK OS lowered the graphics to keep it smooth");
         }
     }
 
@@ -480,6 +590,8 @@ public class SaLinkOsActivity extends Activity {
         finished = true;
         Intent data = new Intent();
         data.putExtra("playedMs", runAcc);
+        data.putExtra("graphics", graphicsMode);
+        new File(osDir, "session.txt").delete(); // a clean exit
         data.putExtra("saved", savedOnExit);
         if (thumbOnExit != null) data.putExtra("thumb", thumbOnExit);
         if (error != null) data.putExtra("error", error);
@@ -658,6 +770,9 @@ public class SaLinkOsActivity extends Activity {
                 o.put("aspect", loaded ? SaLinkOsNative.nativeAspect() : 0);
                 o.put("hasAuto", stateFile("auto").exists());
                 o.put("needsFiles", awaitingFiles);
+                o.put("graphics", graphicsMode);
+                o.put("level", graphicsLevel);
+                o.put("gpu", gpu);
                 JSONArray slots = new JSONArray();
                 for (int n = 1; n <= 4; n++) { File f = stateFile(String.valueOf(n)); slots.put(f.exists() ? f.lastModified() : 0); }
                 o.put("slots", slots);
@@ -693,17 +808,31 @@ public class SaLinkOsActivity extends Activity {
         switch (a) {
             case "quit": quit(true); return;
             case "quit-nosave": quit(false); return;
-            case "allow-files": askedFiles = true; askForFiles(); return;
+            case "allow-files":
+                askedFiles = true;
+                // Android restarts SA LINK STATION when All files access is switched on: start this game again then
+                getSharedPreferences("salinkos", MODE_PRIVATE).edit().putString("retry", gameId).putLong("retryAt", System.currentTimeMillis()).commit();
+                new File(osDir, "session.txt").delete();
+                askForFiles();
+                return;
             case "menu-open": menuPaused = true; if (loaded) updatePause(); return;
             case "menu-close": menuPaused = false; if (loaded) updatePause(); return;
             case "pause": touchPaused = true; if (loaded) updatePause(); return;
             case "resume": touchPaused = false; if (loaded) updatePause(); return;
-            case "fast": SaLinkOsNative.nativeFast(true); return;
-            case "normal": SaLinkOsNative.nativeFast(false); return;
+            case "fast": fastOn = true; SaLinkOsNative.nativeFast(true); return;
+            case "normal": fastOn = false; SaLinkOsNative.nativeFast(false); return;
             default: break;
         }
         if (!loaded || gl == null || exiting) return;
         if (a.equals("reset")) { gl.queueEvent(SaLinkOsNative::nativeReset); toast("Restarted"); return; }
+        if (a.startsWith("graphics:")) { // chosen in the menu: kept for this game
+            graphicsMode = a.substring(9);
+            if (!"auto".equals(graphicsMode)) learned.edit().remove(gameId).apply();
+            final int use = startLevel();
+            graphicsLevel = use;
+            gl.queueEvent(() -> { SaLinkOsNative.nativeGraphics(use); optionsText = SaLinkOsNative.nativeOptions(); });
+            return;
+        }
         if (a.startsWith("save:") || a.startsWith("load:")) {
             String slot = a.substring(5);
             boolean save = a.startsWith("save:");

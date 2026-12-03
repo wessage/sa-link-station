@@ -58,6 +58,9 @@
 #define RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE (50 | RETRO_ENVIRONMENT_EXPERIMENTAL)
 #define RETRO_ENVIRONMENT_GET_INPUT_BITMASKS (51 | RETRO_ENVIRONMENT_EXPERIMENTAL)
 #define RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION 52
+#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS 53
+#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL 54
+#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY 55
 #define RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER 56
 #define RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION 59
 #define RETRO_ENVIRONMENT_SET_MESSAGE_EXT 60
@@ -94,6 +97,17 @@ typedef bool (*retro_set_rumble_state_t)(unsigned port, enum retro_rumble_effect
 struct retro_rumble_interface { retro_set_rumble_state_t set_rumble_state; };
 
 struct retro_variable { const char *key; const char *value; };
+
+#define RETRO_NUM_CORE_OPTION_VALUES_MAX 128
+struct retro_core_option_value { const char *value; const char *label; };
+struct retro_core_option_definition {
+   const char *key;
+   const char *desc;
+   const char *info;
+   struct retro_core_option_value values[RETRO_NUM_CORE_OPTION_VALUES_MAX];
+   const char *default_value;
+};
+struct retro_core_options_intl { struct retro_core_option_definition *us; struct retro_core_option_definition *local; };
 
 struct retro_game_geometry {
    unsigned base_width;

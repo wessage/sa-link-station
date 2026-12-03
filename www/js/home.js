@@ -68,8 +68,10 @@ function play(id, resume) {
   location.href = 'play.html#' + id;
 }
 // ---------- games that open in another emulator app (Android) ----------
-function info(title, text, buttons) {
+function info(title, text, buttons, pre) {
   $('#infoTitle').textContent = title; $('#infoText').textContent = text;
+  const lp = $('#infoPre'); lp.hidden = !pre; lp.textContent = pre || '';
+  if (pre) setTimeout(() => { lp.scrollTop = lp.scrollHeight; }, 50);
   const box = $('#infoBtns'); box.textContent = '';
   for (const b of buttons || []) box.append(btn(b.go ? 'mini go' : 'mini', b.label, () => { closeSheets(); if (b.on) b.on(); }));
   openSheet('infoSheet');
@@ -131,12 +133,13 @@ async function playOs(g, resume) {
     toast(`Playing without ${needed.map((b) => b.f).join(', ')}. Add it under Setup if a game doesn’t start.`);
   }
   // the controller layout, sizes and button choices travel with the game
+  const graphics = g.graphics || 'auto';
   const prefs = {};
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k.startsWith('salink:') && v && v.length < 65536) prefs[k] = v; } } catch (e) { /* none */ }
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ uri: g.uri, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs) });
+    r = await S.salinkos.play({ uri: g.uri, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;
@@ -146,7 +149,27 @@ async function playOs(g, resume) {
   if (r.saved) patch.auto = Date.now();
   stats.update(g.id, patch);
   if (r.thumb && String(r.thumb).startsWith('data:image/')) { try { await DB.put('saves', r.thumb, g.id + ':thumb'); } catch (e) { /* no picture */ } }
+  if (r.graphics && r.graphics !== graphics) { g.graphics = r.graphics === 'auto' ? undefined : r.graphics; await DB.put('games', g); } // changed in the game's menu
   refreshAll();
+  if (!r.done) { const last = await S.salinkos.lastSession(); if (last && last.crashed) crashReport(last); }
+}
+// the last game closed without warning: show where the emulator stopped (from its log)
+function crashReport(last) {
+  const g = games.find((x) => x.id === last.gameId);
+  const btns = [];
+  if (g) btns.push({ label: 'Try again', go: true, on: () => play(g.id, false) });
+  btns.push({ label: 'Copy details', on: () => { try { navigator.clipboard.writeText(last.log || ''); toast('Copied'); } catch (e) { toast('Couldn’t copy'); } } });
+  btns.push({ label: 'Close' });
+  info(`${last.engine || 'SA LINK OS'} closed`, `${last.title || 'The game'} stopped without warning and Android closed it. The details below show what the emulator was doing when it stopped.`, btns, last.log || 'Nothing was logged.');
+}
+// after the app starts: a game waiting to start again, or a report about the last one
+async function osAfterStart() {
+  if (!S.salinkos || !S.salinkos.native) return;
+  const p = await S.salinkos.pending();
+  const g = p && p.gameId && games.find((x) => x.id === p.gameId);
+  if (g) { toast(`Starting ${g.title}`); setTimeout(() => play(g.id, false), 700); return; }
+  const last = await S.salinkos.lastSession();
+  if (last && last.crashed) crashReport(last);
 }
 
 async function thumbFor(id) { try { return await DB.get('saves', id + ':thumb'); } catch (e) { return null; } }
@@ -329,6 +352,18 @@ function gameRow(g, av) {
       g.core = sel.value === c.core ? undefined : sel.value;
       await DB.put('games', g);
       toast(`${g.title} will run on ${sel.options[sel.selectedIndex].text}`);
+    });
+    info.append(lab);
+  }
+  if (c && osOn(c) && eng === 'os') { // how the game looks against how smoothly it runs
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Graphics'), sel);
+    for (const [v, n] of [['auto', 'Auto (fits this device)'], ['0', 'Smooth (fastest)'], ['1', 'Balanced'], ['2', 'Sharp (best looking)']]) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = g.graphics || 'auto';
+    sel.addEventListener('change', async () => {
+      g.graphics = sel.value === 'auto' ? undefined : sel.value;
+      await DB.put('games', g);
+      toast(sel.value === 'auto' ? `${g.title}: SA LINK OS picks the graphics and lowers them if the game runs slow` : `${g.title} will use ${sel.options[sel.selectedIndex].text} graphics`);
     });
     info.append(lab);
   }
@@ -810,5 +845,6 @@ addEventListener('pageshow', (e) => { if (e.persisted) load().then(refreshAll); 
   const want = location.hash.slice(1);
   const c = consoleById(want) || consoleById(store.get('console', 'segaMD')) || S.shelfConsoles()[0] || S.CONSOLES[0];
   select(c.id, !!consoleById(want) && matchMedia('(max-width:900px)').matches);
+  osAfterStart();
 })();
 }
