@@ -49,10 +49,37 @@ fi
 SYSTEM_LIBS=" libc.so libm.so libdl.so liblog.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libEGL.so libandroid.so libOpenSLES.so libz.so libvulkan.so libaaudio.so libmediandk.so libjnigraphics.so libOpenMAXAL.so libc++_shared.so "
 json="["
 tmp=$(mktemp -d)
+missing=""
+# When the buildbot doesn't answer, an emulator comes from the last released app instead, so a build never
+# quietly drops a console (build 43 shipped without PSP that way). If that fails too, the build stops.
+PREV_APK=""
+prev_apk() {
+  [ -n "$PREV_APK" ] && return 0
+  curl -fsSL --retry 3 -o "$tmp/prev.apk" "https://github.com/wessage/sa-link-station/releases/latest/download/SA-LINK-STATION.apk" || return 1
+  PREV_APK="$tmp/prev.apk"
+}
+from_prev() { # core lib sys: copy the emulator (and its system files) out of the last release
+  prev_apk || return 1
+  unzip -p "$PREV_APK" "lib/arm64-v8a/$2" > "$SRC/jniLibs/arm64-v8a/$2" 2>/dev/null && [ -s "$SRC/jniLibs/arm64-v8a/$2" ] || { rm -f "$SRC/jniLibs/arm64-v8a/$2"; return 1; }
+  if [ "$3" != "-" ]; then
+    unzip -p "$PREV_APK" "assets/os/$3" > "$SRC/assets/os/$3" 2>/dev/null && [ -s "$SRC/assets/os/$3" ] || { rm -f "$SRC/assets/os/$3"; return 1; }
+  fi
+}
 for entry in "${CORES[@]}"; do
   IFS='|' read -r core file sys <<< "$entry"
   url="$BOT/nightly/android/latest/arm64-v8a/$file.zip"
-  if ! curl -fsSL --retry 3 -o "$tmp/$core.zip" "$url"; then say "MISSING $core: couldn't download $url"; continue; fi
+  if ! curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$tmp/$core.zip" "$url"; then
+    lib="lib${core}_libretro_android.so"
+    if from_prev "$core" "$lib" "$sys"; then
+      say "core $core: the buildbot didn't answer; taken from the last released app"
+      sysjson="[]"; [ "$sys" != "-" ] && sysjson="[\"$sys\"]"
+      [ "$json" != "[" ] && json="$json,"
+      json="$json{\"core\":\"$core\",\"lib\":\"$lib\",\"sys\":$sysjson}"
+    else
+      say "MISSING $core: couldn't download $url or take it from the last release"; missing="$missing $core"
+    fi
+    continue
+  fi
   rm -rf "$tmp/$core" && mkdir -p "$tmp/$core" && unzip -q -o "$tmp/$core.zip" -d "$tmp/$core"
   so=$(find "$tmp/$core" -name '*.so' | head -1)
   if [ -z "$so" ]; then say "MISSING $core: no .so inside $file.zip"; continue; fi
@@ -70,11 +97,14 @@ for entry in "${CORES[@]}"; do
   readelf -Ws "$so" 2>/dev/null | grep -c ' retro_' | xargs -I{} say "  retro_ functions: {}"
   sysjson="[]"
   if [ "$sys" != "-" ]; then
-    if curl -fsSL --retry 3 -o "$SRC/assets/os/$sys" "$BOT/assets/system/$sys"; then
+    if curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$SRC/assets/os/$sys" "$BOT/assets/system/$sys"; then
       say "  system files $sys: $(du -h "$SRC/assets/os/$sys" | cut -f1), top folders: $(unzip -Z1 "$SRC/assets/os/$sys" | cut -d/ -f1 | sort -u | head -5 | tr '\n' ' ')"
       sysjson="[\"$sys\"]"
+    elif prev_apk && unzip -p "$PREV_APK" "assets/os/$sys" > "$SRC/assets/os/$sys" 2>/dev/null && [ -s "$SRC/assets/os/$sys" ]; then
+      say "  system files $sys: the buildbot didn't answer; taken from the last released app"
+      sysjson="[\"$sys\"]"
     else
-      say "  WARNING: couldn't download $BOT/assets/system/$sys"
+      say "MISSING system files $sys for $core"; missing="$missing $sys"
     fi
   fi
   [ "$json" != "[" ] && json="$json,"
@@ -87,5 +117,9 @@ say "core salinknes: SA LINK OS NES, built from source"
 json="$json]"
 echo "$json" > "$SRC/assets/os/cores.json"
 say "cores.json: $json"
+if [ -n "$missing" ]; then
+  say "Stopping: these emulators couldn't be downloaded or taken from the last release:$missing"
+  exit 1
+fi
 
 python3 scripts/patch-android-salinkos.py "$APP" | tee -a "$REPORT"

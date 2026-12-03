@@ -374,6 +374,40 @@ public class SaLinkOsPlugin extends Plugin {
         try { return android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode); } catch (Exception e) { return false; }
     }
 
+    /**
+     * The game screen runs in its own process with its own web storage, so page updates the app downloads
+     * (kept by its service worker) don't reach it. The app hands the updated pages, scripts and styles over
+     * here; SaLinkOsActivity serves them instead of its built-in copies, as long as they're newer than the
+     * app itself. { version, files: { "js/os.js": "...", ... } }; no files clears them.
+     */
+    @PluginMethod
+    public void webFiles(PluginCall call) {
+        int version = call.getInt("version", 0);
+        JSObject files = call.getObject("files", new JSObject());
+        File os = new File(getContext().getFilesDir(), "os"), dir = new File(os, "web"), tmp = new File(os, "web.new");
+        try {
+            deleteTree(tmp);
+            if (version > 0 && files.length() > 0) {
+                tmp.mkdirs();
+                java.util.Iterator<String> keys = files.keys();
+                while (keys.hasNext()) {
+                    String path = keys.next();
+                    if (path.contains("..") || path.startsWith("/")) continue;
+                    File f = new File(tmp, path);
+                    f.getParentFile().mkdirs();
+                    try (FileOutputStream out = new FileOutputStream(f)) { out.write(files.getString(path, "").getBytes("UTF-8")); }
+                }
+                try (FileOutputStream out = new FileOutputStream(new File(tmp, ".version"))) { out.write(String.valueOf(version).getBytes("UTF-8")); }
+            }
+            deleteTree(dir);
+            if (tmp.exists() && !tmp.renameTo(dir)) throw new Exception("couldn't move the files into place");
+            call.resolve();
+        } catch (Exception e) {
+            deleteTree(tmp);
+            call.reject("Couldn’t pass the update to the game screen: " + e.getMessage());
+        }
+    }
+
     /** Removes a game's saved states, for when the game is removed. */
     @PluginMethod
     public void forget(PluginCall call) {

@@ -111,7 +111,7 @@ class Room {
     // the wall, the stand, the TV and the console
     const stage = el('div', 'stage');
     const tv = el('div', 'tv'), screen = el('div', 'screen'), knobs = el('div', 'knobs');
-    screen.append(el('div', 'pic'), el('div', 'scan'), el('div', 'glass'));
+    screen.append(el('div', 'pic'), el('div', 'scan'), el('div', 'crtglass'));
     for (let n = 0; n < 2; n++) knobs.append(el('i', 'knob'));
     knobs.append(el('div', 'grille'), el('b', 'tvbrand', 'SA LINK'));
     tv.append(screen, knobs);

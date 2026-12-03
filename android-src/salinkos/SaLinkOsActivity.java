@@ -967,6 +967,30 @@ public class SaLinkOsActivity extends Activity {
         });
     }
 
+    // page updates the app passed over (SaLinkOsPlugin.webFiles), used while they're newer than the app
+    private int webVersion = -1;
+    private static String readText(InputStream in) throws java.io.IOException {
+        try (InputStream i = in) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+            while ((n = i.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        }
+    }
+    private File webDir() {
+        if (webVersion < 0) {
+            webVersion = 0;
+            try {
+                File dir = new File(new File(getFilesDir(), "os"), "web");
+                int over = Integer.parseInt(readText(new java.io.FileInputStream(new File(dir, ".version"))).trim());
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"version\"\\s*:\\s*(\\d+)").matcher(readText(getAssets().open("public/app-update.json")));
+                int mine = m.find() ? Integer.parseInt(m.group(1)) : 0;
+                if (over > mine) webVersion = over;
+                note("page update for the game screen: " + over + " (app " + mine + ")" + (over > mine ? ", using it" : ", the app is newer"));
+            } catch (Exception e) { /* none */ }
+        }
+        return webVersion > 0 ? new File(new File(getFilesDir(), "os"), "web") : null;
+    }
+
     private WebResourceResponse serve(Uri u) {
         if (u == null || !"wessage.github.io".equals(u.getHost())) return null;
         String p = u.getPath() == null ? "/" : u.getPath();
@@ -974,7 +998,8 @@ public class SaLinkOsActivity extends Activity {
         if (p.endsWith("/")) p += "index.html";
         if (p.contains("..")) return notFound();
         try {
-            InputStream in = getAssets().open("public" + p);
+            File web = webDir(), f = web == null ? null : new File(web, p.substring(1));
+            InputStream in = f != null && f.isFile() ? new java.io.FileInputStream(f) : getAssets().open("public" + p);
             WebResourceResponse r = new WebResourceResponse(mime(p), mime(p).startsWith("text/") || p.endsWith(".js") ? "UTF-8" : null, in);
             Map<String, String> h = new HashMap<>();
             h.put("Cache-Control", "no-cache");

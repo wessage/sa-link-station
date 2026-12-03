@@ -188,7 +188,7 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .room .screen .pic.none::after{content:attr(data-t);position:absolute;inset:0;display:grid;place-items:center;padding:10%;text-align:center;font:400 calc(var(--u)*3.4)/1.15 Bungee,Impact,sans-serif;color:#cfeee7}
 /* one dark line under every second picture row, so the lines line up with the game's own pixels */
 .room .screen .scan{position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.2) 50%,transparent 50%) 0 0/100% calc(100% / 112);pointer-events:none;mix-blend-mode:multiply}
-.room .screen .glass{position:absolute;inset:0;background:radial-gradient(ellipse 60% 45% at 28% 16%,rgba(255,255,255,.1),transparent 60%),radial-gradient(ellipse at center,transparent 68%,rgba(0,0,0,.42));pointer-events:none}
+.room .screen .crtglass{position:absolute;inset:0;background:radial-gradient(ellipse 60% 45% at 28% 16%,rgba(255,255,255,.1),transparent 60%),radial-gradient(ellipse at center,transparent 68%,rgba(0,0,0,.42));pointer-events:none}
 .room .screen.on .pic{animation:crton .5s ease-out}
 .room .screen.flip .pic{animation:flip .2s steps(2)}
 @keyframes crton{0%{transform:scale(1,.012);filter:brightness(5)}40%{transform:scale(1,.03);filter:brightness(3)}100%{transform:none}}

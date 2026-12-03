@@ -107,6 +107,31 @@ async function putSystem(list) {
   }
 }
 const hasCore = (core) => !!(have && (have.cores || []).some((x) => x.core === core));
+// The game screen runs in its own process with its own storage, so the page updates this app downloads
+// (kept by its service worker in salink-app-<version>) don't reach it by themselves. Before a game starts,
+// hand it the updated pages, scripts and styles (SaLinkOsPlugin.webFiles); it uses them while they're
+// newer than the app. Nothing to do when they're already there.
+async function syncGameScreen() {
+  if (!native || !('serviceWorker' in navigator) || !self.caches) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sw = reg && (reg.active || reg.waiting);
+    const v = sw ? Number(new URL(sw.scriptURL).searchParams.get('v')) || 0 : 0;
+    if (v === S.store.get('osWebV', 0)) return;
+    const files = {};
+    if (v) {
+      const c = await caches.open('salink-app-' + v), root = new URL('./', location.href).href;
+      for (const req of await c.keys()) {
+        if (!req.url.startsWith(root)) continue;
+        const p = decodeURIComponent(req.url.slice(root.length).split('?')[0]);
+        if (!/\.(html|js|css|json)$/.test(p) || /^(ejs|free|fonts)\//.test(p)) continue;
+        const r = await c.match(req); if (r) files[p] = await r.text();
+      }
+    }
+    await call('webFiles', { version: v, files });
+    S.store.set('osWebV', v);
+  } catch (e) { /* an older app, or no update: the game screen keeps its built-in pages */ }
+}
 S.salinkos = {
   native,
   ready: () => ready,
@@ -134,7 +159,7 @@ S.salinkos = {
   can: (what) => !!(have && have[what]),
   b64,
   putSystem,
-  play: (opts) => call('play', opts),
+  play: async (opts) => { await syncGameScreen(); return call('play', opts); },
   stage,
   forget: (gameId) => call('forget', { gameId }).catch(() => {}),
   /** a game to start again after Android restarted the app (for All files access) */
