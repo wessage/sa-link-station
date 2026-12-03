@@ -131,6 +131,38 @@ function place(skin, W, H, orient, o, base, forceU) {
   return { items, body, u };
 }
 
+// The body for a layout the player rearranged: drawn around wherever the controls now are, with the
+// same markings under them. boxes: [{ it, cx, cy, w, h }] in px, from the drawn controls.
+function bodyAround(skin, boxes, W, H, orient) {
+  const marks = [];
+  for (const b of boxes) {
+    const list = b.it.role === 'face' ? skin.face : b.it.role === 'center' ? skin.center : [];
+    const spec = list.find((q) => q.i === b.it.i);
+    if (!spec || spec.mark !== 'below') continue;
+    if (b.it.role === 'face') marks.push({ t: spec.t, x: b.cx + b.w * 0.28, y: b.cy + b.h / 2 + 15, big: true });
+    else { const r = (b.it.rot || 0) * Math.PI / 180, off = b.h / 2 + 11; marks.push({ t: spec.t, x: b.cx - Math.sin(r) * off, y: b.cy + Math.cos(r) * off + 3, rot: b.it.rot || 0 }); }
+  }
+  const body = { skin: skin.look, shape: skin.body, brand: skin.brand, marks, W, H };
+  const dp = boxes.find((b) => b.it.t === 'dpad'), faces = boxes.filter((b) => b.it.role === 'face');
+  const fb = faces.length ? [Math.min(...faces.map((b) => b.cx - b.w / 2)), Math.min(...faces.map((b) => b.cy - b.h / 2)),
+    Math.max(...faces.map((b) => b.cx + b.w / 2)), Math.max(...faces.map((b) => b.cy + b.h / 2))] : null;
+  if (orient === 'landscape') {
+    body.pods = [];
+    if (dp) body.pods.push({ cx: dp.cx, cy: dp.cy, r: dp.w / 2 + 20 });
+    if (fb) {
+      const slab = skin.body === 'slab', fr = Math.max(fb[2] - fb[0], fb[3] - fb[1]) / 2 + 18;
+      body.pods.push({ cx: (fb[0] + fb[2]) / 2, cy: (fb[1] + fb[3]) / 2, r: slab ? (fb[3] - fb[1]) / 2 + 30 : fr, rx: slab ? (fb[2] - fb[0]) / 2 + 20 : fr });
+    }
+    return body;
+  }
+  const core = boxes.filter((b) => b.it.role !== 'shoulder');
+  if (!core.length) return body;
+  const x0 = Math.max(4, Math.min(...core.map((b) => b.cx - b.w / 2)) - 26), x1 = Math.min(W - 4, Math.max(...core.map((b) => b.cx + b.w / 2)) + 26);
+  const y0 = Math.max(4, Math.min(...core.map((b) => b.cy - b.h / 2)) - 52), y1 = Math.min(H - 4, Math.max(...core.map((b) => b.cy + b.h / 2)) + 34);
+  body.rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, dpad: dp ? { x: dp.cx, y: dp.cy, r: dp.w / 2 } : null, face: fb };
+  return body;
+}
+
 // ---------- drawing the body ----------
 let uid = 0;
 const NS = 'http://www.w3.org/2000/svg';
@@ -160,9 +192,9 @@ function draw(body) {
     if (body.shape === 'capsule') {
       svg.append(svgEl('path', { d: capsulePath(r.x, r.y + 3, r.w, r.h), fill: 'rgba(0,0,0,.35)' }));
       svg.append(svgEl('path', { d: capsulePath(r.x, r.y, r.w, r.h), fill, stroke: p.edge, 'stroke-width': 1.5 }));
-      svg.append(svgEl('circle', { cx: r.dpad.x, cy: r.dpad.y, r: r.dpad.r * 1.08, fill: `url(#${id}w)`, opacity: 0.7 }));
-      const f = r.face, fcx = (f[0] + f[2]) / 2, fcy = (f[1] + f[3]) / 2;
-      svg.append(svgEl('circle', { cx: fcx, cy: fcy, r: Math.max(f[2] - f[0], f[3] - f[1]) / 2 + 5, fill: `url(#${id}w)`, opacity: 0.8 }));
+      if (r.dpad) svg.append(svgEl('circle', { cx: r.dpad.x, cy: r.dpad.y, r: r.dpad.r * 1.08, fill: `url(#${id}w)`, opacity: 0.7 }));
+      const f = r.face;
+      if (f) svg.append(svgEl('circle', { cx: (f[0] + f[2]) / 2, cy: (f[1] + f[3]) / 2, r: Math.max(f[2] - f[0], f[3] - f[1]) / 2 + 5, fill: `url(#${id}w)`, opacity: 0.8 }));
     } else {
       const rad = Math.min(r.h * 0.16, 26);
       svg.append(svgEl('rect', { x: r.x, y: r.y + 4, width: r.w, height: r.h, rx: rad, fill: 'rgba(0,0,0,.35)' }));
@@ -191,5 +223,5 @@ function draw(body) {
   return svg;
 }
 
-G.SALINK = Object.assign(G.SALINK || {}, { SKINS, skinLayout: layout, drawSkin: draw });
+G.SALINK = Object.assign(G.SALINK || {}, { SKINS, skinLayout: layout, drawSkin: draw, skinBodyAround: bodyAround });
 })(typeof window !== 'undefined' ? window : globalThis);

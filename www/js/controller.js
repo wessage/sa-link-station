@@ -88,6 +88,17 @@ function defaults(pad, W, H, orient, o) {
   return items;
 }
 
+// the two neighbouring face buttons a touch at x, y is between, if it's in the zone that presses both.
+// d: face buttons sorted by distance, n = distance in radii. Holding both widens the zone (no flicker).
+function pairAt(x, y, d, holding) {
+  if (!d[1]) return null;
+  const A = d[0].r, B = d[1].r, dx = B.cx - A.cx, dy = B.cy - A.cy, dist = Math.hypot(dx, dy);
+  if (dist > (A.r + B.r) * 1.9) return null; // not neighbours
+  const t = ((x - A.cx) * dx + (y - A.cy) * dy) / (dist * dist);
+  const perp = Math.abs((x - A.cx) * dy - (y - A.cy) * dx) / dist;
+  const inner = holding ? 0.5 : 0.75, wide = Math.min(A.r, B.r) * (holding ? 1.1 : 0.85);
+  return t > 0 && t < 1 && perp < wide && d[0].n > inner && d[1].n > inner ? [A, B] : null;
+}
 // how big the touching part of a finger is, in px (0 where the device doesn't say)
 const contact = (e) => { const w = Math.max(e.width || 0, e.height || 0); return w > 2 && w < 160 ? w / 2 : 0; };
 
@@ -130,7 +141,12 @@ class Controller {
     if (!this.items || (!this.custom && !this.editing)) { // a default layout follows the area as it changes
       const saved = this.cid && store() ? store().get(layoutKey(this.cid, orient), null) : null;
       this.custom = !!(saved && saved.length);
-      if (this.custom) { this.items = saved; this.body = null; } else this.makeDefaults(W, H, orient);
+      if (this.custom) {
+        // a rearranged layout keeps the controller's look (or drops it for Simple buttons)
+        const sk = this.skin();
+        this.items = saved.map((it) => { const c = { ...it }; if (sk && c.t === 'btn') c.look = sk.look; else delete c.look; return c; });
+        this.body = null;
+      } else this.makeDefaults(W, H, orient);
     }
     this.render();
   }
@@ -157,7 +173,6 @@ class Controller {
     const look = (this.items.find((it) => it.look) || {}).look;
     for (const c of [...root.classList]) if (c.startsWith('look-')) root.classList.remove(c);
     if (look) root.classList.add('look-' + look);
-    if (this.body && !this.custom && G.SALINK.drawSkin) root.append(G.SALINK.drawSkin(this.body));
     if (this.editing && o.snap) root.append(el('div', 'grid'));
     this.els = new Map();
     for (const it of this.items) {
@@ -193,6 +208,7 @@ class Controller {
       if (it.t === 'btn' && this.sub && this.sub[it.i]) e.append(el('small', 'sub', this.sub[it.i]));
       root.append(e); this.els.set(it.k, e);
     }
+    this.drawBody();
     const face = this.items.filter((it) => it.role === 'face');
     if (face.length && !this.editing) {
       const r = BASE * o.scale * Math.max(...face.map((f) => f.s)) * 0.75;
@@ -202,6 +218,22 @@ class Controller {
       root.prepend(z);
     }
     this.paint();
+  }
+  // the controller's body under the controls: the default one, or one drawn around a rearranged layout
+  drawBody() {
+    const S = G.SALINK, sk = this.skin();
+    if (!sk || !S.drawSkin) return;
+    let body = this.body;
+    if (this.custom || !body) {
+      const boxes = [];
+      for (const it of this.items) {
+        const e = this.els.get(it.k); if (!e) continue;
+        boxes.push({ it, cx: e.offsetLeft, cy: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight });
+      }
+      body = S.skinBodyAround(sk, boxes, this.root.clientWidth, this.root.clientHeight, this.orient);
+    }
+    const old = this.root.querySelector(':scope > svg.body'); if (old) old.remove();
+    this.root.prepend(S.drawSkin(body));
   }
   rects() { // live centres for hit testing
     const out = [];
@@ -221,8 +253,12 @@ class Controller {
       const inside = r.it.t === 'btn' && r.it.role !== 'face' ? Math.abs(x - r.cx) <= r.w / 2 + 8 && Math.abs(y - r.cy) <= r.h / 2 + 8 : d <= 1.15;
       if (inside && d < bd) { bd = d; best = r; }
     }
-    if (!best) { // forgiving: near a face button counts
+    if (!best) { // forgiving: near a face button counts, and so does the gap between two of them
       for (const r of rs) if (r.it.role === 'face') { const d = Math.hypot(x - r.cx, y - r.cy) / r.r; if (d <= 1.45 && d < bd) { bd = d; best = r; } }
+      if (!best) {
+        const d = rs.filter((r) => r.it.role === 'face').map((r) => ({ r, n: Math.hypot(x - r.cx, y - r.cy) / r.r })).sort((a, b) => a.n - b.n);
+        const pair = pairAt(x, y, d, false); if (pair) best = pair[0];
+      }
     }
     return best;
   }
@@ -241,7 +277,7 @@ class Controller {
     e.preventDefault();
     try { this.root.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const p = { kind: h.it.t === 'btn' ? (h.it.role === 'face' ? 'face' : 'btn') : h.it.t, k: h.it.k };
-    p.cr = contact(e);
+    p.cr = contact(e); p.both = false;
     p.set = this.eval(p, e.clientX, e.clientY);
     this.ptrs.set(e.pointerId, p); this.apply();
     if (this.o.onFirstTouch) this.o.onFirstTouch();
@@ -258,10 +294,10 @@ class Controller {
       return;
     }
     const p = this.ptrs.get(e.pointerId); if (!p) return;
-    e.preventDefault(); p.cr = contact(e) || p.cr; p.set = this.eval(p, e.clientX, e.clientY); this.apply();
+    e.preventDefault(); p.cr = Math.max(contact(e), (p.cr || 0) * 0.85); p.set = this.eval(p, e.clientX, e.clientY); this.apply();
   }
   up(e) {
-    if (this.drag && this.drag.id === e.pointerId) { this.drag = null; if (this.onChange) this.onChange(); return; }
+    if (this.drag && this.drag.id === e.pointerId) { this.drag = null; this.drawBody(); if (this.onChange) this.onChange(); return; }
     if (this.ptrs.delete(e.pointerId)) this.apply();
   }
   eval(p, x, y) {
@@ -288,11 +324,20 @@ class Controller {
       return out;
     }
     if (p.kind === 'face') {
-      const d = this.rects().filter((r) => r.it.role === 'face').map((r) => ({ r, n: Math.hypot(x - r.cx, y - r.cy) / r.r })).sort((a, b) => a.n - b.n);
-      if (d[0] && d[0].n <= 1.35) out[d[0].r.it.i] = 1;
-      if (d[1] && d[1].n <= 1.65 && d[1].n - d[0].n < 0.34) out[d[1].r.it.i] = 1;
-      // a thumb laid flat across two buttons presses both, as on a real pad: the touch's own size counts
-      if (p.cr > 10 && d[0] && out[d[0].r.it.i]) for (const q of d.slice(1)) if (Math.hypot(x - q.r.cx, y - q.r.cy) <= q.r.r + p.cr * 0.55) out[q.r.it.i] = 1;
+      const faces = this.rects().filter((r) => r.it.role === 'face');
+      const d = faces.map((r) => ({ r, n: Math.hypot(x - r.cx, y - r.cy) / r.r })).sort((a, b) => a.n - b.n);
+      // Two buttons at once (run and jump): a thumb between two neighbouring buttons presses both. The zone
+      // runs from the outer quarter of one button across the gap to the outer quarter of the other (on a
+      // diamond, the corner between two buttons counts too), and once both are down the thumb has to move
+      // well into one button to let go of the other, so a thumb that wobbles doesn't flicker.
+      const pair = pairAt(x, y, d, p.both);
+      if (pair) { out[pair[0].it.i] = 1; out[pair[1].it.i] = 1; p.both = true; return out; }
+      p.both = false;
+      if (!d[0] || d[0].n > 1.35) return out;
+      out[d[0].r.it.i] = 1;
+      // a thumb laid flat across two buttons presses both: the touch's own size counts
+      const B = d[1] && d[1].r;
+      if (B && p.cr > 10 && Math.hypot(x - B.cx, y - B.cy) <= B.r + p.cr * 0.55) { out[B.it.i] = 1; p.both = true; }
       return out;
     }
     const h = this.hit(x, y);

@@ -40,11 +40,11 @@ No commercial games, BIOS, firmware or keys are included. Add game files you own
 
 Each console gets its own touch layout, big by default. Face buttons sit close together: touch the gap between two buttons to press both (run and jump with one thumb), or slide across them.
 
-NES and SNES games use **Like the real controller** by default: the console's own button layout (the same buttons, in the same order and spots, at the same sizes relative to each other) on an SA LINK CONTROLLER drawn for that console's era. Upright, the whole controller sits under the game; sideways, each hand gets its half. A thumb laid flat across two buttons presses both, and the D-pad rocks toward the direction held. **Simple buttons** switches back to the plain layout, and every button can still be moved. More consoles are coming.
+NES and SNES games use **Like the real controller** by default: the console's own button layout (the same buttons, in the same order and spots, at the same sizes relative to each other) on an SA LINK CONTROLLER drawn for that console's era. Upright, the whole controller sits under the game; sideways, each hand gets its half. A thumb laid flat across two buttons presses both, and the D-pad rocks toward the direction held. **Simple buttons** switches back to the plain layout. Every button can still be moved or resized; the controller's body and markings follow them. A thumb between two neighbouring buttons presses both (run and jump), and holds both while it wobbles. More consoles are coming.
 
 ## Game room
 
-Picking the NES or SNES opens a game room: an SA LINK console of that era next to a TV, and your games as cartridges on a shelf. Swipe through them, then tap a cartridge or **Insert and play**: it goes into the console, the TV warms up and the view zooms into the screen. A cartridge's label shows the game's cover, downloaded once from the free [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection by the game's file name and kept on your device (turn this off in **Style**). No covers come with the app.
+Picking the NES or SNES opens a game room: an SA LINK console of that era next to a TV, and your games as cartridges on a shelf. Swipe through them, then tap a cartridge or **Insert and play**: it goes into the console, the TV warms up and the view zooms into the screen. A cartridge's label shows the game's cover and the TV shows its title screen, pixel-sharp, both downloaded once from the free [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection by the game's file name and kept on your device (turn this off in **Style**). None come with the app.
 
 ## Your saves
 

@@ -22,10 +22,10 @@ have nothing to do with this app.
 
 ## Game covers
 
-Cartridge labels in the game room show covers that the app downloads, on the player's device, from the
+Cartridge labels and the TV in the game room show covers and title screens that the app downloads, on the player's device, from the
 [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection, matched by the
-game's file name. No covers are included in this software or its repository. Covers belong to their
-publishers. Players can turn downloading off in Style.
+game's file name. No covers or title screens are included in this software or its repository. They belong to
+their publishers. Players can turn downloading off in Style.
 
 ## License
 

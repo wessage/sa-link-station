@@ -67,18 +67,21 @@ function candidates(g) {
 }
 const memo = new Map();
 const coversOn = () => (S.settings ? S.settings().covers !== false : true);
-function coverFor(g, scene) {
+// kind 'box': the box art, for the cartridge label; 'title': the game's title screen, for the TV
+const KINDS = { box: ['Named_Boxarts', 'cover:'], title: ['Named_Titles', 'title:'] };
+function coverFor(g, scene, kind = 'box') {
   if (!g || g.builtin || g.freeId || !scene.thumbs || !coversOn()) return Promise.resolve(null);
-  if (memo.has(g.id)) return memo.get(g.id);
+  const [folder, prefix] = KINDS[kind], mk = prefix + g.id;
+  if (memo.has(mk)) return memo.get(mk);
   const p = (async () => {
-    const DB = S.DB, key = 'cover:' + g.id;
+    const DB = S.DB, key = prefix + g.id;
     try { const have = await DB.get('saves', key); if (typeof have === 'string' && have.startsWith('data:image/')) return have; } catch (e) { /* none yet */ }
     if (!navigator.onLine) return null;
-    const miss = S.store.get('coverMiss:' + g.id, 0);
+    const miss = S.store.get(prefix + 'miss:' + g.id, 0);
     if (miss && Date.now() - miss < 7 * 864e5) return null; // looked last week and found none
     for (const name of candidates(g)) {
       try {
-        const r = await fetch(`${THUMB_BASE}${scene.thumbs}/master/Named_Boxarts/${encodeURIComponent(safeName(name))}.png`);
+        const r = await fetch(`${THUMB_BASE}${scene.thumbs}/master/${folder}/${encodeURIComponent(safeName(name))}.png`);
         if (!r.ok) continue;
         const blob = await r.blob();
         if (!/^image\//.test(blob.type) && blob.size < 1024) continue;
@@ -90,10 +93,10 @@ function coverFor(g, scene) {
         }
       } catch (e) { return null; } // offline or blocked: try again another time
     }
-    S.store.set('coverMiss:' + g.id, Date.now());
+    S.store.set(prefix + 'miss:' + g.id, Date.now());
     return null;
   })();
-  memo.set(g.id, p);
+  memo.set(mk, p);
   return p;
 }
 
@@ -153,6 +156,12 @@ class Room {
   // covers load lazily, the ones near the middle first
   loadCovers() {
     const order = this.list.map((g, n) => [Math.abs(n - this.pos), g]).sort((a, b) => a[0] - b[0]).slice(0, 7);
+    for (const [d, g] of order.slice(0, 3)) {
+      if (g._title !== undefined) continue;
+      g._title = null;
+      coverFor(g, this.scene, 'title').then((url) => { g._title = url; if (url && this.list[Math.round(this.pos)] === g) this.tvPic(); });
+      if (d > 1) break;
+    }
     for (const [, g] of order) {
       if (g._cover !== undefined) continue;
       g._cover = null;
@@ -189,11 +198,16 @@ class Room {
     this.tvPic();
   }
   resumable() { const g = this.list[Math.round(this.pos)]; return !!(g && this.o.canResume && this.o.canResume(g.id)); }
+  // the TV shows the game's title screen, pixel-sharp; without one, the whole box; without either, the name
   tvPic() {
     const g = this.list[Math.round(this.pos)], pic = this.screen.querySelector('.pic');
-    pic.style.backgroundImage = g && g._cover ? `url("${g._cover}")` : '';
-    pic.classList.toggle('none', !(g && g._cover));
-    pic.dataset.t = g ? g.title : '';
+    const url = g ? g._title || g._cover : null, kind = g && g._title ? 'px' : url ? 'box' : 'none';
+    const was = pic.dataset.src || '';
+    pic.style.backgroundImage = url ? `url("${url}")` : '';
+    pic.className = 'pic ' + kind;
+    pic.dataset.t = g ? g.title : ''; pic.dataset.src = url ? url.slice(-40) : (g ? g.id : '');
+    // a quick flicker when the picture changes, like changing channel
+    if (was && was !== pic.dataset.src && !reduced()) { this.screen.classList.remove('flip'); void this.screen.offsetWidth; this.screen.classList.add('flip'); }
   }
   to(n) {
     if (this.busy || !this.list.length) return;
@@ -256,7 +270,7 @@ class Room {
     await new Promise((r) => setTimeout(r, 520));
     // into the screen
     const sr = this.screen.getBoundingClientRect(), zoom = el('div', 'tvzoom');
-    if (g._cover) zoom.style.backgroundImage = `url("${g._cover}")`; else zoom.textContent = g.title;
+    if (g._title || g._cover) { zoom.style.backgroundImage = `url("${g._title || g._cover}")`; if (g._title) zoom.classList.add('px'); } else zoom.textContent = g.title;
     Object.assign(zoom.style, { left: sr.left + 'px', top: sr.top + 'px', width: sr.width + 'px', height: sr.height + 'px' });
     document.body.append(zoom);
     await zoom.animate([{ left: sr.left + 'px', top: sr.top + 'px', width: sr.width + 'px', height: sr.height + 'px', borderRadius: '14px', opacity: 1 },

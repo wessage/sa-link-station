@@ -181,13 +181,18 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .room .standfront{position:absolute;left:2%;right:2%;top:calc(var(--u)*53);bottom:0;background:linear-gradient(90deg,transparent 49.6%,rgba(0,0,0,.35) 49.6% 50.4%,transparent 50.4%),repeating-linear-gradient(180deg,rgba(0,0,0,.08) 0 3px,transparent 3px 9px),linear-gradient(#5f3d27,#3d2718)}
 .room .standfront::after{content:"";position:absolute;left:23%;right:23%;top:28%;height:calc(var(--u)*1.2);background:linear-gradient(90deg,#c9a26b 0 12%,transparent 12% 88%,#c9a26b 88%);border-radius:3px;opacity:.8}
 .room .tv{position:absolute;left:calc(var(--u)*5);width:calc(var(--u)*55);top:calc(var(--u)*8);height:calc(var(--u)*42);display:grid;grid-template-columns:minmax(0,1fr) calc(var(--u)*10);gap:calc(var(--u)*2);padding:calc(var(--u)*3);border-radius:calc(var(--u)*3.5);background:linear-gradient(#3a3c44,#1f2026);box-shadow:inset 0 2px 0 rgba(255,255,255,.1),0 calc(var(--u)*1) 0 rgba(0,0,0,.4)}
-.room .screen{position:relative;overflow:hidden;border-radius:calc(var(--u)*4)/calc(var(--u)*5);background:#0a0e0d;box-shadow:0 0 0 calc(var(--u)*.9) #101114,inset 0 0 calc(var(--u)*4) rgba(0,0,0,.9)}
-.room .screen .pic{position:absolute;inset:0;background:#0a0e0d center/cover no-repeat;opacity:.34;filter:saturate(.5) brightness(.65);transition:opacity .4s,filter .4s}
-.room .screen .pic.none::after{content:attr(data-t);position:absolute;inset:0;display:grid;place-items:center;padding:10%;text-align:center;font:400 calc(var(--u)*3.4)/1.15 Bungee,Impact,sans-serif;color:#8fd0c3}
-.room .screen .scan{position:absolute;inset:0;background:repeating-linear-gradient(rgba(0,0,0,.25) 0 1px,transparent 1px 3px);pointer-events:none}
-.room .screen .glass{position:absolute;inset:0;background:radial-gradient(ellipse 70% 55% at 30% 18%,rgba(255,255,255,.13),transparent 60%),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6));pointer-events:none}
-.room .screen.on .pic{opacity:1;filter:none;animation:crton .5s ease-out}
-@keyframes crton{0%{transform:scale(1,.012);filter:brightness(5)}40%{transform:scale(1,.03);filter:brightness(3)}100%{transform:none;filter:none}}
+.room .screen{position:relative;overflow:hidden;isolation:isolate;-webkit-mask-image:-webkit-radial-gradient(white,black);border-radius:calc(var(--u)*4)/calc(var(--u)*5);background:#05070a;box-shadow:0 0 0 calc(var(--u)*.9) #101114}
+.room .screen .pic{position:absolute;inset:0;background:#05070a center/cover no-repeat;filter:brightness(1.04) saturate(1.08)}
+.room .screen .pic.px{image-rendering:pixelated;image-rendering:crisp-edges}
+.room .screen .pic.box{background-size:contain}
+.room .screen .pic.none::after{content:attr(data-t);position:absolute;inset:0;display:grid;place-items:center;padding:10%;text-align:center;font:400 calc(var(--u)*3.4)/1.15 Bungee,Impact,sans-serif;color:#cfeee7}
+/* one dark line under every second picture row, so the lines line up with the game's own pixels */
+.room .screen .scan{position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.2) 50%,transparent 50%) 0 0/100% calc(100% / 112);pointer-events:none;mix-blend-mode:multiply}
+.room .screen .glass{position:absolute;inset:0;background:radial-gradient(ellipse 60% 45% at 28% 16%,rgba(255,255,255,.1),transparent 60%),radial-gradient(ellipse at center,transparent 68%,rgba(0,0,0,.42));pointer-events:none}
+.room .screen.on .pic{animation:crton .5s ease-out}
+.room .screen.flip .pic{animation:flip .2s steps(2)}
+@keyframes crton{0%{transform:scale(1,.012);filter:brightness(5)}40%{transform:scale(1,.03);filter:brightness(3)}100%{transform:none}}
+@keyframes flip{0%{filter:brightness(2.2) contrast(.6);transform:translateY(2%)}100%{transform:none}}
 .room .knobs{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*1.6);padding-top:calc(var(--u)*.6)}
 .room .knob{width:calc(var(--u)*6);height:calc(var(--u)*6);border-radius:50%;background:radial-gradient(circle at 40% 35%,#777a85,#2a2c31 70%);box-shadow:0 2px 0 rgba(0,0,0,.5)}
 .room .grille{flex:1;width:100%;border-radius:4px;background:repeating-linear-gradient(#15161a 0 2px,#2c2e35 2px 5px)}
@@ -221,9 +226,10 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
 .room .resume{height:50px;padding:0 18px;border-radius:14px;background:rgba(255,255,255,.12);font-weight:700}
 .room .emptyreel{position:absolute;inset:calc(var(--u)*5) 6%;display:grid;place-items:center;text-align:center;color:var(--dim);border:3px dashed rgba(255,255,255,.2);border-radius:16px;padding:12px;font-size:15px}
 .room.busy .reel,.room.busy .racts{pointer-events:none}
-.tvzoom{position:fixed;z-index:90;display:grid;place-items:center;padding:20px;background:#000 center/cover no-repeat;color:#fff;font:400 24px/1.2 Bungee,Impact,sans-serif;text-align:center;pointer-events:none;overflow:hidden}
+.tvzoom{position:fixed;z-index:90;display:grid;place-items:center;padding:20px;background:#000 center/contain no-repeat;color:#fff;font:400 24px/1.2 Bungee,Impact,sans-serif;text-align:center;pointer-events:none;overflow:hidden}
+.tvzoom.px{image-rendering:pixelated;image-rendering:crisp-edges}
 .tvzoom::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(rgba(0,0,0,.25) 0 2px,transparent 2px 4px)}
-@media (prefers-reduced-motion:reduce){.cart3{transition:none}.room .screen.on .pic{animation:none}}
+@media (prefers-reduced-motion:reduce){.cart3{transition:none}.room .screen.on .pic,.room .screen.flip .pic{animation:none}}
 
 @media(max-width:900px){
   .cols{grid-template-columns:minmax(0,1fr)}
@@ -350,8 +356,8 @@ details.doc pre{white-space:pre-wrap;font-size:13px;background:rgba(0,0,0,.3);bo
   <div class="field"><label class="lab" for="lDim">Background dimming</label><input id="lDim" type="range" min="0" max="0.85" step="0.05"></div>
   <div class="field"><label class="lab" for="lCards">Card see-through</label><input id="lCards" type="range" min="0" max="0.9" step="0.05"></div>
   <h3>Game room</h3>
-  <label class="chk"><input type="checkbox" id="coversOn"> Show game covers on cartridges</label>
-  <p class="hint">Covers are downloaded once from the free libretro-thumbnails collection, matched by each game’s file name, and kept on this device. None come with the app.</p>
+  <label class="chk"><input type="checkbox" id="coversOn"> Show game covers and title screens</label>
+  <p class="hint">Covers (on the cartridges) and title screens (on the TV) are downloaded once from the free libretro-thumbnails collection, matched by each game’s file name, and kept on this device. None come with the app.</p>
   <h3>Plugins</h3>
   <p class="hint">Plugins change how SA LINK STATION looks and sounds. Ones you load run walled off from your games and files, and a plugin that breaks is switched off on its own.</p>
   <div id="plugins"></div>
