@@ -16,6 +16,72 @@ const b64 = (blob) => new Promise((res, rej) => {
   r.onerror = () => rej(r.error);
   r.readAsDataURL(blob);
 });
+// ---------- games the app keeps itself: copied into SA LINK OS's games folder the first time they play ----------
+const SHEET = /\.(cue|gdi|m3u|ccd|toc)$/i;
+// the files in a zip. The app packs disc games (a .cue with its tracks) into uncompressed zips, which are read
+// in place without loading them into memory; compressed ones are unpacked in memory.
+async function zipEntries(blob) {
+  const tail = new Uint8Array(await blob.slice(Math.max(0, blob.size - 65557)).arrayBuffer());
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { e = i; break; }
+  if (e < 0) return null;
+  const dv = new DataView(tail.buffer, tail.byteOffset);
+  const count = dv.getUint16(e + 10, true), cdSize = dv.getUint32(e + 12, true), cdOff = dv.getUint32(e + 16, true);
+  const cd = new DataView(await blob.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const out = [];
+  let p = 0;
+  for (let n = 0; n < count; n++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) return null;
+    const method = cd.getUint16(p + 10, true), csize = cd.getUint32(p + 20, true);
+    const nlen = cd.getUint16(p + 28, true), xlen = cd.getUint16(p + 30, true), clen = cd.getUint16(p + 32, true), loff = cd.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    if (method !== 0) return null;
+    const lh = new DataView(await blob.slice(loff, loff + 30).arrayBuffer());
+    const start = loff + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    out.push({ name, blob: blob.slice(start, start + csize) });
+  }
+  return out;
+}
+async function entriesOf(blob, name) {
+  if (/\.(zip|7z|rar)$/i.test(name || '')) {
+    let list = /\.zip$/i.test(name) ? await zipEntries(blob).catch(() => null) : null;
+    if (!list && S.unpack) {
+      const u = await S.unpack(blob).catch(() => null);
+      if (u) list = u.map((f) => ({ name: f.name, blob: new Blob([f.bytes]) }));
+    }
+    if (list && list.length) return list;
+  }
+  return [{ name: name || 'game.bin', blob }];
+}
+// the file the emulator opens: a disc sheet, else the console's own kind of file, else the biggest
+function mainFile(list, exts) {
+  const sheet = list.find((f) => SHEET.test(f.name));
+  if (sheet) return sheet.name;
+  const kinds = exts.filter((x) => !/^(zip|7z|rar)$/.test(x));
+  const want = new RegExp('\\.(' + kinds.join('|') + ')$', 'i');
+  return (list.find((f) => want.test(f.name)) || list.slice().sort((a, b) => b.blob.size - a.blob.size)[0]).name;
+}
+const clean = (n) => String(n).replace(/\\/g, '/').replace(/^\/+/, '');
+const CHUNK = 2 << 20;
+async function stage(g, c, blob, progress) {
+  const have = await call('staged', { gameId: g.id }).catch(() => ({}));
+  if (have && have.path) return have.path;
+  const list = await entriesOf(blob, g.name);
+  const total = list.reduce((n, f) => n + f.blob.size, 0) || 1;
+  let done = 0;
+  for (const f of list) {
+    const name = clean(f.name);
+    if (!f.blob.size) { await call('stageChunk', { gameId: g.id, name, offset: 0, data: '' }); continue; }
+    for (let o = 0; o < f.blob.size; o += CHUNK) {
+      await call('stageChunk', { gameId: g.id, name, offset: o, data: await b64(f.blob.slice(o, o + CHUNK)) });
+      done += Math.min(CHUNK, f.blob.size - o);
+      if (progress) progress(done / total, total);
+    }
+  }
+  return (await call('stageDone', { gameId: g.id, main: clean(mainFile(list, c.ext)) })).path;
+}
 S.salinkos = {
   native,
   ready: () => ready,
@@ -27,6 +93,7 @@ S.salinkos = {
   name: (c) => 'SA LINK OS ' + c.name,
   b64,
   play: (opts) => call('play', opts),
+  stage,
   forget: (gameId) => call('forget', { gameId }).catch(() => {}),
   /** a game to start again after Android restarted the app (for All files access) */
   pending: () => (native ? call('pending').catch(() => ({})) : Promise.resolve({})),

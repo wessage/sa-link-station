@@ -78,6 +78,7 @@ public class SaLinkOsActivity extends Activity {
     private ParcelFileDescriptor pfd;
     private File osDir, sysDir, saveDir, stateDir, gameLink;
     private volatile String gamePath;
+    private String pathExtra; // a game the app keeps itself, already copied into SA LINK OS's games folder
     private volatile boolean awaitingFiles, askedFiles;
     // graphics: "auto" lets SA LINK OS pick a level for this device and lower it if the game runs slow
     private String graphicsMode = "auto";
@@ -117,6 +118,7 @@ public class SaLinkOsActivity extends Activity {
         engine = it.getStringExtra("engine");
         coreLib = it.getStringExtra("core");
         uriText = it.getStringExtra("uri");
+        pathExtra = it.getStringExtra("path");
         fileName = it.getStringExtra("name");
         prefsJson = it.getStringExtra("prefs");
         sysZips = it.getStringArrayExtra("sys");
@@ -222,6 +224,13 @@ public class SaLinkOsActivity extends Activity {
                 mark.createNewFile();
             }
             setStatus("Opening " + title);
+            if (pathExtra != null && !pathExtra.isEmpty()) {
+                if (!new File(pathExtra).isFile()) { fail("Couldn’t find " + title + " in SA LINK OS’s games folder. Go back and tap Play again."); return; }
+                gamePath = pathExtra;
+                note("game path: " + gamePath);
+                ui.post(this::startGl);
+                return;
+            }
             if (pfd != null) { try { pfd.close(); } catch (Exception e) { /* reopening */ } }
             pfd = getContentResolver().openFileDescriptor(Uri.parse(uriText), "r");
             if (pfd == null) throw new Exception("open");

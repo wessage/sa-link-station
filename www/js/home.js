@@ -22,7 +22,23 @@ const externalOn = (c) => !!(c && c.external && S.external && S.external.native)
 const osOn = (c) => !!(c && c.os && S.salinkos && S.salinkos.has(c));
 const osName = (c) => S.salinkos.name(c);
 // which emulator plays a game: SA LINK OS when it can, unless the game is set to open in another app
-const engineOf = (g) => { const c = consoleById(g.console); return osOn(c) && !(g.engine === 'external' && externalOn(c)) ? 'os' : externalOn(c) ? 'external' : 'web'; };
+const webOn = (c) => !!(c && BUILD.ejs && !c.soon && !(c.threads && !isolated));
+// which emulator plays a game: SA LINK OS when it can, unless the game is set to another one
+const engineOf = (g) => {
+  const c = consoleById(g.console);
+  if (g.engine === 'external' && externalOn(c)) return 'external';
+  if (g.engine === 'web' && webOn(c)) return 'web';
+  if (osOn(c)) return 'os';
+  return externalOn(c) ? 'external' : 'web';
+};
+// consoles whose games come from the phone's storage on SA LINK OS (big discs); the rest are copied into the app
+const fromStorage = (c) => externalOn(c) || (osOn(c) && !c.os.copy);
+// free games and the demo, as games SA LINK OS can play
+function freeAsGame(id) {
+  if (id === 'starlight') return { id, console: 'segaMD', title: 'Starlight demo', name: 'starlight.md', free: 'demo' };
+  const f = free.find((x) => 'free-' + x.id === id);
+  return f ? { id, console: f.console, title: f.title, name: f.file, free: 'free/' + f.file } : null;
+}
 function availability(c) {
   if (osOn(c)) return { ok: true, os: true, why: 'Plays here', long: `${osName(c)} plays ${c.name} games right here in SA LINK STATION` };
   if (c.soon && externalOn(c)) return { ok: true, external: true, why: 'Plays in ' + c.external.app, long: `${c.name} games open in ${c.external.app}, a separate emulator app on your phone` };
@@ -61,7 +77,7 @@ const gamesFor = (id) => games.filter((g) => g.console === id).sort((a, b) => la
 const lastPlayed = (g) => { const s = stats.get(g.id); return (s && s.played) || g.played || 0; };
 
 function play(id, resume) {
-  const g = games.find((x) => x.id === id);
+  const g = games.find((x) => x.id === id) || freeAsGame(id);
   if (g && engineOf(g) === 'os') { playOs(g, resume); return; }
   if (g && engineOf(g) === 'external') { playExternal(g); return; }
   store.set('resume', resume ? id : '');
@@ -113,19 +129,40 @@ async function addExternal(c) {
 // ---------- games that play on SA LINK OS (Android) ----------
 async function playOs(g, resume) {
   const c = consoleById(g.console), name = osName(c);
-  if (!g.uri) { // added as a copy inside the app, which the emulator can't open
+  const target = {};
+  if (g.uri) target.uri = g.uri;
+  else if (c.os.copy) { // a game the app keeps: copied into SA LINK OS's games folder the first time it plays
+    let blob = g.blob;
+    try {
+      if (!blob && g.free === 'demo') blob = new Blob([Uint8Array.from(atob(window.NOVA_DEMO_ROM || ''), (ch) => ch.charCodeAt(0))]);
+      else if (!blob && g.free) blob = await (await fetch(g.free)).blob();
+      if (!blob) throw new Error('This game’s file is missing. Remove it and add it again.');
+      target.path = await S.salinkos.stage(g, c, blob, (p, total) => { if (total > 8 << 20) toast(`Getting ${g.title} ready for ${name} (first time only): ${Math.round(p * 100)}%`); });
+    } catch (e) {
+      info(`${g.title} couldn’t start`, (e && e.message) || 'The game couldn’t be copied for SA LINK OS.', [{ label: 'OK', go: true }]);
+      return;
+    }
+  }
+  if (!target.uri && !target.path) { // added as a copy inside the app, which the emulator can't open
     info(`Add ${g.title} again`, `This copy is stored inside SA LINK STATION, where ${name} can’t open it. Remove it${g.size ? ` to free ${sizeText(g.size)}` : ''}, then tap Add games and pick the game from your phone’s storage. It stays there and plays from there.`,
       [{ label: 'Remove this copy', go: true, on: async () => { await DB.del('games', g.id); games = games.filter((y) => y.id !== g.id); refreshAll(); toast('Removed ' + g.title); } }, { label: 'Not now' }]);
     return;
   }
   // system files from Setup go into the emulator's system folder under the names it looks for
   const bios = [], mine = files.filter((f) => f.console === c.id);
+  // without a mapping, a file filling one of the console's Setup slots goes into the system folder under that name
+  const slotName = (f) => { const s = (c.bios || []).find((b) => !b.folder && !b.any && (f.slot === b.f || base(f.name) === b.f.toLowerCase())); return s ? s.f : null; };
   for (const f of mine) {
-    const path = c.os.bios && c.os.bios(f.name);
+    const path = c.os.bios ? c.os.bios(f.name) : slotName(f);
     if (!path || !f.blob) continue;
     const bf = (c.bios || []).find((x) => x.f.toLowerCase() === base(path));
     if (bf && slotProblem(bf, f.size || 0)) continue; // a wrong file in the slot would stop the emulator
     try { bios.push({ path, data: await S.salinkos.b64(f.blob) }); } catch (e) { /* skip unreadable file */ }
+  }
+  const missing = (c.bios || []).filter((b) => b.req && !b.folder && !b.any && !bios.some((x) => base(x.path) === b.f.toLowerCase()));
+  if (missing.length && !c.os.hle) {
+    info(`${c.name} needs a BIOS`, `Add ${missing.map((m) => m.f).join(' or ')} from your own console under Setup, then tap Play again.`, [{ label: 'OK', go: true }]);
+    return;
   }
   const options = (c.os.options || []).slice();
   // safe mode (Dolphin): no fast memory tricks and one CPU thread; slower, but avoids the most common crashes
@@ -142,7 +179,7 @@ async function playOs(g, resume) {
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ uri: g.uri, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
+    r = await S.salinkos.play({ ...target, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;
@@ -152,7 +189,7 @@ async function playOs(g, resume) {
   if (r.saved) patch.auto = Date.now();
   stats.update(g.id, patch);
   if (r.thumb && String(r.thumb).startsWith('data:image/')) { try { await DB.put('saves', r.thumb, g.id + ':thumb'); } catch (e) { /* no picture */ } }
-  if (r.graphics && r.graphics !== graphics) { g.graphics = r.graphics === 'auto' ? undefined : r.graphics; await DB.put('games', g); } // changed in the game's menu
+  if (r.graphics && r.graphics !== graphics && games.includes(g)) { g.graphics = r.graphics === 'auto' ? undefined : r.graphics; await DB.put('games', g); } // changed in the game's menu
   refreshAll();
   if (!r.done) { const last = await S.salinkos.lastSession(); if (last && last.crashed) crashReport(last); }
 }
@@ -282,7 +319,8 @@ function select(id, open) {
   const av = availability(c), notes = [];
   if (!av.ok) notes.push(av.long + (c.soon ? '.' : '. You can add games now and they’ll be ready there.'));
   if (av.external) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and ${c.external.app} opens them.`);
-  if (av.os) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and play from there.${externalOn(c) ? ` To open a game in ${c.external.app} instead, change its Emulator.` : ''}`);
+  if (av.os && fromStorage(c)) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and play from there.${externalOn(c) ? ` To open a game in ${c.external.app} instead, change its Emulator.` : ''}`);
+  else if (av.os) notes.push(`${av.long}, natively: smoother and cooler than the web emulators.${webOn(c) ? ' To play a game on a web emulator instead, change its Emulator.' : ''}`);
   if (c.note && !av.os) notes.push(c.note + '.');
   $('#dWarn').hidden = !notes.length; $('#dWarn').textContent = notes.join(' ');
   const tok = (select.tok = (select.tok || 0) + 1);
@@ -296,7 +334,7 @@ function select(id, open) {
       b.style.marginTop = '8px'; $('#dWarn').append(document.createElement('br'), b);
     });
   }
-  $('#addFolderBtn').hidden = !!(av.external || av.os);
+  $('#addFolderBtn').hidden = !!(av.external || (av.os && fromStorage(c)));
   $('#editLayout').href = 'play.html#edit-' + c.id;
   $('#hideConsole').textContent = c.extra ? 'Remove from shelf' : 'Hide from shelf';
   renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
@@ -322,7 +360,7 @@ function renderGames() {
   const box = $('#games'); box.textContent = '';
   const list = gamesFor(current.id), av = availability(current);
   if (!list.length) {
-    box.append(el('div', 'empty', osOn(current) ? `None yet. Tap Add games and pick ${current.name} games from your phone’s storage.` : current.soon
+    box.append(el('div', 'empty', osOn(current) && fromStorage(current) ? `None yet. Tap Add games and pick ${current.name} games from your phone’s storage.` : current.soon
       ? `None yet. Add ${current.name} games now and they’ll be ready when support arrives.`
       : `None yet. Tap Add games and pick ${current.name} game files, or add a whole folder.`));
     return;
@@ -340,7 +378,7 @@ function gameRow(g, av) {
   thumbFor(g.id).then((t) => { if (typeof t === 'string' && t.startsWith('data:image/')) th.style.backgroundImage = `url("${String(t).replace(/["\\]/g, '')}")`; else th.append(badge(consoleById(g.console))); });
   const meta = [g.freeId ? kindOf(g) : sizeText(g.size || 0)];
   const eng = engineOf(g);
-  if (eng === 'os') meta.push(g.uri ? 'on your phone' : 'stored inside this app: add it again to play');
+  if (eng === 'os' && fromStorage(consoleById(g.console))) meta.push(g.uri ? 'on your phone' : 'stored inside this app: add it again to play');
   else if (eng === 'external') meta.push(g.uri ? `on your phone, opens in ${consoleById(g.console).external.app}` : 'stored inside this app: add it again to play');
   const pt = progressText(g.id); if (pt) meta.push(pt);
   if (s.auto) meta.push('progress saved');
@@ -348,7 +386,21 @@ function gameRow(g, av) {
   if (g.freeId) t.append(el('span', 'tag free', 'Free'));
   info.append(t, el('div', 'm', meta.join(', ')));
   const c = consoleById(g.console);
-  if (c && c.cores) { // arcade: pick which emulator runs this game
+  if (c && osOn(c) && webOn(c)) { // SA LINK OS or one of the web emulators
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Emulator'), sel);
+    const opts = [['os', osName(c)], ...(c.cores ? c.cores.map(([v, n]) => ['web:' + v, n + ' (web)']) : [['web:' + c.core, 'Web emulator']])];
+    for (const [v, n] of opts) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = eng === 'web' ? 'web:' + (g.core || c.core) : 'os';
+    sel.addEventListener('change', async () => {
+      if (sel.value === 'os') g.engine = undefined;
+      else { g.engine = 'web'; const v = sel.value.slice(4); g.core = v === c.core ? undefined : v; }
+      await DB.put('games', g);
+      toast(`${g.title} will play on ${sel.options[sel.selectedIndex].text}`);
+      renderGames();
+    });
+    info.append(lab);
+  } else if (c && c.cores) { // arcade: pick which emulator runs this game
     const lab = el('label', 'coresel'), sel = el('select');
     lab.append(el('span', null, 'Emulator'), sel);
     for (const [v, n] of c.cores) { const o = el('option', null, n); o.value = v; sel.append(o); }
@@ -360,7 +412,7 @@ function gameRow(g, av) {
     });
     info.append(lab);
   }
-  if (c && osOn(c) && eng === 'os') { // how the game looks against how smoothly it runs
+  if (c && osOn(c) && eng === 'os' && ['dolphin', 'ppsspp', 'flycast', 'mupen64plus_next'].includes(c.os.core)) { // 3D consoles: how the game looks against how smoothly it runs
     const lab = el('label', 'coresel'), sel = el('select');
     lab.append(el('span', null, 'Graphics'), sel);
     for (const [v, n] of [['auto', 'Auto (fits this device)'], ['0', 'Smooth (fastest)'], ['1', 'Balanced'], ['2', 'Sharp (best looking)']]) { const o = el('option', null, n); o.value = v; sel.append(o); }
@@ -582,7 +634,7 @@ async function addGames(list, fromFolder, c = current) {
   else if (fromFolder) toast(`No ${c.name} games in that folder. It takes ${c.ext.map((x) => '.' + x).join(', ')} files.`);
 }
 $('#addBtn').addEventListener('click', () => {
-  if (osOn(current) || externalOn(current)) { addExternal(current); return; } // the game stays in the phone's storage
+  if (fromStorage(current)) { addExternal(current); return; } // the game stays in the phone's storage
   const i = $('#file'); i.value = '';
   // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
   i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';

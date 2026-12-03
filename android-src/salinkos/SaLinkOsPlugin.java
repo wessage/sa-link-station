@@ -55,8 +55,9 @@ public class SaLinkOsPlugin extends Plugin {
     @PluginMethod
     public void play(PluginCall call) {
         String uri = call.getString("uri");
+        String path = call.getString("path");
         String core = call.getString("core");
-        if (uri == null || core == null) { call.reject("A game and an emulator are needed"); return; }
+        if ((uri == null && path == null) || core == null) { call.reject("A game and an emulator are needed"); return; }
         String lib = null;
         JSONArray sys = new JSONArray();
         try (InputStream in = getContext().getAssets().open("os/cores.json")) {
@@ -90,7 +91,8 @@ public class SaLinkOsPlugin extends Plugin {
         }
 
         Intent i = new Intent(getContext(), SaLinkOsActivity.class);
-        i.putExtra("uri", uri);
+        if (uri != null) i.putExtra("uri", uri);
+        if (path != null) i.putExtra("path", path);
         i.putExtra("core", lib);
         i.putExtra("name", call.getString("name", ""));
         i.putExtra("console", call.getString("console", ""));
@@ -234,6 +236,66 @@ public class SaLinkOsPlugin extends Plugin {
         }
     }
 
+    // ---------- games the app keeps itself: copied once into SA LINK OS's games folder, unpacked ----------
+    private File gameDir(String id) {
+        return new File(new File(new File(getContext().getFilesDir(), "os"), "games"), (id == null ? "game" : id).replaceAll("[^A-Za-z0-9_-]", "_"));
+    }
+    /** The game's file if it was copied before: { path } */
+    @PluginMethod
+    public void staged(PluginCall call) {
+        File dir = gameDir(call.getString("gameId"));
+        File done = new File(dir, ".main");
+        JSObject r = new JSObject();
+        try {
+            if (done.exists()) {
+                File main = new File(dir, new String(readAll(done), "UTF-8").trim());
+                if (main.isFile()) r.put("path", main.getPath());
+            }
+        } catch (Exception e) { /* copy again */ }
+        call.resolve(r);
+    }
+    /** One piece of one file: { gameId, name, offset, data (base64) }. Offset 0 starts the file over. */
+    @PluginMethod
+    public void stageChunk(PluginCall call) {
+        try {
+            File dir = gameDir(call.getString("gameId"));
+            String name = call.getString("name", "game.bin");
+            File out = new File(dir, name);
+            if (!out.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) { call.reject("Bad file name"); return; }
+            long offset = call.getLong("offset", 0L);
+            if (offset == 0) { new File(dir, ".main").delete(); out.getParentFile().mkdirs(); }
+            try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(out, "rw")) {
+                if (offset == 0) f.setLength(0);
+                f.seek(offset);
+                f.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn’t copy the game: " + e.getMessage());
+        }
+    }
+    /** All files are in: { gameId, main } → { path } */
+    @PluginMethod
+    public void stageDone(PluginCall call) {
+        try {
+            File dir = gameDir(call.getString("gameId"));
+            String main = call.getString("main", "");
+            File f = new File(dir, main);
+            if (!f.isFile()) { call.reject("The game file is missing"); return; }
+            try (FileOutputStream o = new FileOutputStream(new File(dir, ".main"))) { o.write(main.getBytes("UTF-8")); }
+            JSObject r = new JSObject();
+            r.put("path", f.getPath());
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Couldn’t finish copying the game: " + e.getMessage());
+        }
+    }
+    private static void deleteTree(File f) {
+        File[] list = f.listFiles();
+        if (list != null) for (File c : list) deleteTree(c);
+        f.delete();
+    }
+
     /** Removes a game's saved states, for when the game is removed. */
     @PluginMethod
     public void forget(PluginCall call) {
@@ -242,6 +304,7 @@ public class SaLinkOsPlugin extends Plugin {
         File dir = new File(new File(getContext().getFilesDir(), "os"), "states");
         File[] list = dir.listFiles();
         if (list != null) for (File f : list) if (f.getName().startsWith(safe + ".")) f.delete();
+        deleteTree(gameDir(id)); // and its copy in the games folder
         call.resolve();
     }
 }
