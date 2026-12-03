@@ -1,0 +1,79 @@
+core dolphin: 15M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/dolphin_libretro_android.so.zip
+  needs: libOpenSLES.so libdl.so libm.so libEGL.so libandroid.so liblog.so libc.so 
+  system files Dolphin.zip: 3.1M, top folders: dolphin-emu 
+core ppsspp: 20M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip
+  needs: liblog.so libGLESv2.so libEGL.so libandroid.so libdl.so libm.so libc.so 
+  system files PPSSPP.zip: 9.6M, top folders: PPSSPP 
+core flycast: 17M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/flycast_libretro_android.so.zip
+  needs: libandroid.so libm.so libdl.so libc.so 
+core fceumm: 2.8M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fceumm_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core snes9x: 3.0M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core mupen64plus_next: 6.0M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_gles3_libretro_android.so.zip
+  needs: liblog.so libEGL.so libGLESv3.so libc.so libm.so libdl.so 
+core gambatte: 3.2M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/gambatte_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core mgba: 2.4M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mgba_libretro_android.so.zip
+  needs: libm.so libdl.so libc.so 
+core genesis_plus_gx: 11M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/genesis_plus_gx_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core picodrive: 1.6M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/picodrive_libretro_android.so.zip
+  needs: liblog.so libz.so libc.so libm.so libdl.so 
+core pcsx_rearmed: 1.6M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/pcsx_rearmed_libretro_android.so.zip
+  needs: libz.so liblog.so libc.so libm.so libdl.so 
+core mednafen_pce_fast: 3.1M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_pce_fast_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core mednafen_ngp: 508K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_ngp_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core mednafen_wswan: 1.1M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_wswan_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core mednafen_vb: 400K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_vb_libretro_android.so.zip
+  needs: libGLESv2.so libc.so libm.so libdl.so 
+core handy: 724K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/handy_libretro_android.so.zip
+  needs: libz.so libc.so libm.so libdl.so 
+core stella: 6.4M from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/stella_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core prosystem: 176K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/prosystem_libretro_android.so.zip
+  needs: libz.so libc.so libm.so libdl.so 
+core a5200: 248K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/a5200_libretro_android.so.zip
+  needs: libc.so libm.so libdl.so 
+core gearcoleco: 936K from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/gearcoleco_libretro_android.so.zip
+  needs: liblog.so libc.so libm.so libdl.so 
+core salinknes: SA LINK OS NES, built from source
+cores.json: [{"core":"dolphin","lib":"libdolphin_libretro_android.so","sys":["Dolphin.zip"]},{"core":"ppsspp","lib":"libppsspp_libretro_android.so","sys":["PPSSPP.zip"]},{"core":"flycast","lib":"libflycast_libretro_android.so","sys":[]},{"core":"fceumm","lib":"libfceumm_libretro_android.so","sys":[]},{"core":"snes9x","lib":"libsnes9x_libretro_android.so","sys":[]},{"core":"mupen64plus_next","lib":"libmupen64plus_next_libretro_android.so","sys":[]},{"core":"gambatte","lib":"libgambatte_libretro_android.so","sys":[]},{"core":"mgba","lib":"libmgba_libretro_android.so","sys":[]},{"core":"genesis_plus_gx","lib":"libgenesis_plus_gx_libretro_android.so","sys":[]},{"core":"picodrive","lib":"libpicodrive_libretro_android.so","sys":[]},{"core":"pcsx_rearmed","lib":"libpcsx_rearmed_libretro_android.so","sys":[]},{"core":"mednafen_pce_fast","lib":"libmednafen_pce_fast_libretro_android.so","sys":[]},{"core":"mednafen_ngp","lib":"libmednafen_ngp_libretro_android.so","sys":[]},{"core":"mednafen_wswan","lib":"libmednafen_wswan_libretro_android.so","sys":[]},{"core":"mednafen_vb","lib":"libmednafen_vb_libretro_android.so","sys":[]},{"core":"handy","lib":"libhandy_libretro_android.so","sys":[]},{"core":"stella","lib":"libstella_libretro_android.so","sys":[]},{"core":"prosystem","lib":"libprosystem_libretro_android.so","sys":[]},{"core":"a5200","lib":"liba5200_libretro_android.so","sys":[]},{"core":"gearcoleco","lib":"libgearcoleco_libretro_android.so","sys":[]},{"core":"salinknes","lib":"libsalinknes_libretro_android.so","sys":[]}]
+build.gradle: CMake 4.1.2, NDK 30.0.16248370
+manifest: SaLinkOsActivity in process :os, storage and update permissions
+signing key: 99:06:E3:80:A4:6B:07:73:50:AE:0B:4C:6E:C9:FA:D8:3E:32:81:14:A8:7A:90:00:8A:62:14:1C:35:AF:54:25 (expected 99:06:E3:80:A4:6B:07:73:50:AE:0B:4C:6E:C9:FA:D8:3E:32:81:14:A8:7A:90:00:8A:62:14:1C:35:AF:54:25)
+   251560  1981-01-01 01:01   lib/arm64-v8a/liba5200_libretro_android.so
+ 15010056  1981-01-01 01:01   lib/arm64-v8a/libdolphin_libretro_android.so
+  2894928  1981-01-01 01:01   lib/arm64-v8a/libfceumm_libretro_android.so
+ 17201976  1981-01-01 01:01   lib/arm64-v8a/libflycast_libretro_android.so
+  3342216  1981-01-01 01:01   lib/arm64-v8a/libgambatte_libretro_android.so
+   957088  1981-01-01 01:01   lib/arm64-v8a/libgearcoleco_libretro_android.so
+ 11071592  1981-01-01 01:01   lib/arm64-v8a/libgenesis_plus_gx_libretro_android.so
+   739976  1981-01-01 01:01   lib/arm64-v8a/libhandy_libretro_android.so
+   516568  1981-01-01 01:01   lib/arm64-v8a/libmednafen_ngp_libretro_android.so
+  3214440  1981-01-01 01:01   lib/arm64-v8a/libmednafen_pce_fast_libretro_android.so
+   406288  1981-01-01 01:01   lib/arm64-v8a/libmednafen_vb_libretro_android.so
+  1142792  1981-01-01 01:01   lib/arm64-v8a/libmednafen_wswan_libretro_android.so
+  2472240  1981-01-01 01:01   lib/arm64-v8a/libmgba_libretro_android.so
+  6203512  1981-01-01 01:01   lib/arm64-v8a/libmupen64plus_next_libretro_android.so
+  1577880  1981-01-01 01:01   lib/arm64-v8a/libpcsx_rearmed_libretro_android.so
+  1621480  1981-01-01 01:01   lib/arm64-v8a/libpicodrive_libretro_android.so
+ 20816264  1981-01-01 01:01   lib/arm64-v8a/libppsspp_libretro_android.so
+   176632  1981-01-01 01:01   lib/arm64-v8a/libprosystem_libretro_android.so
+    80528  1981-01-01 01:01   lib/arm64-v8a/libsalinknes_libretro_android.so
+   127704  1981-01-01 01:01   lib/arm64-v8a/libsalinkos.so
+   551456  1981-01-01 01:01   lib/arm64-v8a/libsalinkrar.so
+  3081568  1981-01-01 01:01   lib/arm64-v8a/libsnes9x_libretro_android.so
+  6709144  1981-01-01 01:01   lib/arm64-v8a/libstella_libretro_android.so
+    61576  1981-01-01 01:01   lib/armeabi-v7a/libsalinknes_libretro_android.so
+    93412  1981-01-01 01:01   lib/armeabi-v7a/libsalinkos.so
+   384308  1981-01-01 01:01   lib/armeabi-v7a/libsalinkrar.so
+    80072  1981-01-01 01:01   lib/x86_64/libsalinknes_libretro_android.so
+   137888  1981-01-01 01:01   lib/x86_64/libsalinkos.so
+   581824  1981-01-01 01:01   lib/x86_64/libsalinkrar.so
+  3199886  1981-01-01 01:01   assets/os/Dolphin.zip
+  9986855  1981-01-01 01:01   assets/os/PPSSPP.zip
+     1528  1981-01-01 01:01   assets/os/cores.json
