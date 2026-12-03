@@ -139,6 +139,11 @@ jobs:
             echo "Download refused, trying again in $((try * 60)) seconds"; sleep $((try * 60))
           done
           tail -5 ../ci-android/build.log
+          # the APK must carry the project's own key, or phones can't install it over the version they have
+          want=$(keytool -list -v -keystore ../signing/debug.keystore -storepass android | grep -m1 "SHA256:" | awk '{print $2}')
+          got=$(keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -m1 "SHA256:" | awk '{print $2}')
+          echo "signing key: $got (expected $want)" | tee -a ../ci-android/salinkos.txt
+          [ "$want" = "$got" ] || { echo "The APK isn't signed with signing/debug.keystore"; exit 1; }
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "lib/|assets/os/" | tee -a ../ci-android/salinkos.txt
       - name: Publish the Android report to the ci-android branch
         if: always()

@@ -186,6 +186,11 @@ function renderBar() {
     say('One more step', 'Android needs your OK once before SA LINK STATION can install its own updates. Turn on “Allow from this source”. If Android restarts the app, the update carries on by itself.');
     act('Open setting', () => callUpdate('allowInstalls').catch(() => { location.href = APK_URL; }));
   } else if (st.status === 'installing') say(`Installing build ${v}`, 'If Android asks, tap Update. SA LINK STATION closes while it’s replaced; open it again if it doesn’t come back by itself.');
+  else if (st.status === 'updfailed' && /signature|UPDATE_INCOMPATIBLE/i.test(st.msg || '')) {
+    // builds before 27 were each signed with a different key, so Android won't put a new one over them
+    say('Reinstall once to update', 'This copy of SA LINK STATION was signed differently from the new version, so Android won’t install over it. Uninstall SA LINK STATION, then install the new version from the download page. From then on, updates install from here. Your games stay in your phone’s storage; add them again after reinstalling.');
+    act('Open the download page', () => { location.href = 'https://github.com/wessage/sa-link-station/releases/latest'; });
+  }
   else if (st.status === 'updfailed') { say('The update didn’t finish', st.msg); act('Try again', installUpdate); }
 }
 

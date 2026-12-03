@@ -32,6 +32,22 @@ if 'externalNativeBuild' not in g:
         block += f'            version "{cmake}"\n'
     block += '        }\n    }\n'
     block += '    packagingOptions {\n        jniLibs {\n            useLegacyPackaging true\n        }\n    }\n'
+    # Every build is signed with the same key (signing/debug.keystore), so a new version installs over the
+    # old one and the app can update itself. Without this the build tools made up a new key each time.
+    block += (
+        '    signingConfigs {\n'
+        '        salink {\n'
+        '            storeFile rootProject.file("../signing/debug.keystore")\n'
+        '            storePassword "android"\n'
+        '            keyAlias "androiddebugkey"\n'
+        '            keyPassword "android"\n'
+        '        }\n'
+        '    }\n'
+        '    buildTypes {\n'
+        '        debug {\n'
+        '            signingConfig signingConfigs.salink\n'
+        '        }\n'
+        '    }\n')
     g, n = re.subn(r'(^android\s*\{[^\n]*\n)', lambda m: m.group(1) + block, g, count=1, flags=re.M)
     if not n:
         sys.exit('build.gradle: no android { block')
