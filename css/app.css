@@ -1,0 +1,121 @@
+/* Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks. */
+/* VOICE occasion: a toy shelf you want to touch, loud colour, quiet chrome
+   IDEA a cartridge shelf on a teal bedroom wall; every console is a cartridge, every game a label
+   PICTURE the console tiles as cartridges; in play, the live screen with a controller shaped for that console
+   COLOUR wall teal #1d6463, graphite #2a2d34, sunflower #ffc83d, coral #ff7a59, mint #5ed3b4, cream ink #f7f0e1
+   TYPE Bungee for the wordmark and cartridge labels, Chakra Petch for everything else
+   LAYOUT laptop: shelf left, chosen console right; phone: shelf, then the console page; play: screen over controller, sideways controls at the edges */
+:root{color-scheme:dark;--wall:#1d6463;--wall2:#164f4e;--plastic:#2a2d34;--plastic2:#363a43;--sun:#ffc83d;--coral:#ff7a59;--mint:#5ed3b4;--ink:#f7f0e1;--dim:#b9d3cf;--panel:rgba(8,32,32,.55)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--wall);color:var(--ink);font:16px/1.5 "Chakra Petch",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:clip}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(ellipse 70% 55% at 30% 20%,rgba(120,220,210,.14),transparent 70%),repeating-linear-gradient(90deg,transparent 0 46px,rgba(0,0,0,.05) 46px 48px);pointer-events:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.brand{font:400 22px/1 Bungee,Impact,sans-serif;margin:0;white-space:nowrap;letter-spacing:.01em}
+.brand span{color:var(--sun)}
+.brand sup{font:700 12px/1 "Chakra Petch",sans-serif;vertical-align:top;margin-left:2px}
+.tb{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;padding:0 14px;border-radius:12px;background:rgba(0,0,0,.24);font-weight:700;font-size:15px;white-space:nowrap}
+.tb:hover{background:rgba(0,0,0,.36)}
+a.tb{color:inherit;text-decoration:none}
+a.tb.primary{color:#2a2208}
+.tb.on{background:var(--ink);color:#1d2025}
+.tb.primary{background:var(--sun);color:#2a2208}
+.tb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.hint{color:var(--dim);font-size:14px;margin:8px 0 0}
+.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(10,14,14,.92);border-radius:12px;padding:10px 16px;font-weight:600;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:90;max-width:calc(100% - 32px);text-align:center}
+.toast.show{opacity:1}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:60;max-height:86%;overflow:auto;background:#123f3f;border-radius:20px 20px 0 0;padding:16px 16px max(20px,env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.45);transform:translateY(105%);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.sheet.open{transform:none}
+@media(min-width:760px){.sheet{left:50%;right:auto;width:560px;margin-left:-280px;bottom:24px;border-radius:20px;transform:translateY(calc(100% + 48px))}.sheet.open{transform:none}}
+.sheet h2{margin:0 0 12px;font-size:20px}
+.sheet .x{position:absolute;right:12px;top:12px}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:55;display:none}
+.scrim.on{display:block}
+.seg{display:flex;background:rgba(0,0,0,.25);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;height:40px;border-radius:9px;font-weight:600;font-size:14px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#1d2025}
+.field{margin-bottom:16px}
+.field .lab{display:block;font-weight:600;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:var(--sun);height:32px}
+
+/* ---------- controller (shared): items are placed by their centre ---------- */
+.ctl{position:relative;width:100%;height:100%;min-height:220px;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.ctl .item{position:absolute;transform:translate(-50%,-50%);opacity:var(--op,.85);touch-action:none}
+.ctl.editing .item{opacity:1;outline:2px dashed rgba(255,255,255,.35);outline-offset:4px;cursor:grab}
+.ctl.editing .item.sel{outline:3px solid var(--sun)}
+.ctl .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:12px 12px;pointer-events:none}
+.shb{display:flex;align-items:center;justify-content:center;padding:0 12px;border-radius:14px 14px 9px 9px;background:#4a4f5a;font-weight:700;color:#eef0f4;box-shadow:inset 0 2px 0 rgba(255,255,255,.14),0 4px 0 rgba(0,0,0,.35)}
+.cb{display:flex;align-items:center;justify-content:center;padding:0 14px;border-radius:18px;background:#1d1f24;font-weight:700;color:#c9ced8;box-shadow:inset 0 -2px 0 rgba(255,255,255,.06)}
+.fb{display:grid;place-items:center;border-radius:50%;font-weight:700;color:#1d2025;box-shadow:0 5px 0 rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.45)}
+.fb.dark{color:#eef0f4}
+.ctl .sub{position:absolute;left:0;right:0;bottom:8%;text-align:center;font-size:max(12px,.48em);line-height:1;font-weight:700;opacity:.8;pointer-events:none}
+.shb .sub,.cb .sub{bottom:-15px;color:var(--ink)}
+.ctl .on{filter:brightness(1.15);box-shadow:0 1px 0 rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.25);transform:translate(-50%,-44%)}
+.ctl .cb.on,.ctl .shb.on{background:var(--ink);color:#1d2025}
+.dpad{border-radius:50%;background:#202228;box-shadow:inset 0 3px 8px #000}
+.dpad .arm{position:absolute;background:#4b505b;box-shadow:inset 0 2px 0 rgba(255,255,255,.12);border-radius:8px}
+.dpad .v{left:35%;width:30%;top:8%;height:84%}
+.dpad .h{top:35%;height:30%;left:8%;width:84%}
+.dpad .hl{position:absolute;width:30%;height:30%;border-radius:6px;background:var(--sun);opacity:0}
+.dpad .hl.u{left:35%;top:8%}.dpad .hl.d{left:35%;bottom:8%}.dpad .hl.l{top:35%;left:8%}.dpad .hl.r{top:35%;right:8%}
+.dpad .hl.on{opacity:.9;transform:none;filter:none;box-shadow:none}
+.stick{border-radius:50%;background:radial-gradient(circle,#2a2d34 0 55%,#202228 56%);box-shadow:inset 0 3px 8px #000}
+.stick .knob{position:absolute;left:27%;top:27%;width:46%;height:46%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#6a707c,#454a55);box-shadow:0 4px 0 rgba(0,0,0,.4)}
+.ctl .zone{position:absolute;border-radius:40px}
+/* real-layout controllers (skins.js): the body is drawn underneath, the controls sit on it */
+.ctl .body{position:absolute;left:0;top:0;pointer-events:none;opacity:var(--op,.85);overflow:visible}
+.ctl[class*=look-] .zone{display:none}
+.ctl[class*=look-] .dpad{background:none;box-shadow:none;transform:translate(-50%,-50%) perspective(420px) rotateX(var(--ty,0deg)) rotateY(var(--tx,0deg));transition:transform 45ms ease-out}
+.ctl[class*=look-] .dpad .arm{background:linear-gradient(#2b313b,#12161c);border-radius:5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 4px 0 rgba(0,0,0,.55)}
+.ctl[class*=look-] .dpad .v{left:33.5%;width:33%;top:0;height:100%}
+.ctl[class*=look-] .dpad .h{top:33.5%;height:33%;left:0;width:100%}
+.ctl[class*=look-] .dpad::after{content:"";position:absolute;left:50%;top:50%;width:17%;height:17%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 50% 40%,#232931,#0c0f13);box-shadow:inset 0 1px 2px rgba(0,0,0,.7)}
+.ctl[class*=look-] .dpad .hl{width:33%;height:33%;border-radius:4px;background:rgba(255,255,255,.16)}
+.ctl[class*=look-] .dpad .hl.u{left:33.5%;top:0}.ctl[class*=look-] .dpad .hl.d{left:33.5%;bottom:0}.ctl[class*=look-] .dpad .hl.l{top:33.5%;left:0}.ctl[class*=look-] .dpad .hl.r{top:33.5%;right:0}
+.ctl[class*=look-] .dpad .hl.on{opacity:1}
+.dpad .tri{position:absolute;width:0;height:0;border:6px solid transparent;opacity:.55}
+.dpad .tri.u{left:50%;top:7%;transform:translateX(-50%);border-bottom-color:#8a95a5;border-top-width:0}
+.dpad .tri.d{left:50%;bottom:7%;transform:translateX(-50%);border-top-color:#8a95a5;border-bottom-width:0}
+.dpad .tri.l{top:50%;left:7%;transform:translateY(-50%);border-right-color:#8a95a5;border-left-width:0}
+.dpad .tri.r{top:50%;right:7%;transform:translateY(-50%);border-left-color:#8a95a5;border-right-width:0}
+/* 8-bit era: concave coral buttons, letters printed on the body below them */
+.ctl.look-nes .fb{background:radial-gradient(circle at 50% 36%,#ff9a7d,#ff7a59 52%,#d4563a);color:transparent;box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -4px 7px rgba(0,0,0,.28),inset 0 2px 0 rgba(255,255,255,.35)}
+/* 16-bit era: convex buttons in their own colours with the letter on top */
+.ctl.look-snes .fb{background:radial-gradient(circle at 42% 32%,rgba(255,255,255,.55),transparent 42%),var(--bc,#5a5f6b);color:rgba(20,22,30,.78);box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -3px 0 rgba(0,0,0,.22)}
+.ctl[class*=look-] .fb .sub{color:#fff;text-shadow:0 1px 2px #000}
+.ctl[class*=look-] .fb.on{transform:translate(-50%,-46%) scale(.94);box-shadow:0 1px 0 rgba(0,0,0,.55),inset 0 3px 9px rgba(0,0,0,.38);filter:brightness(.92)}
+.ctl[class*=look-] .cb{border-radius:999px;background:linear-gradient(#2c333d,#14181e);color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 3px 0 rgba(0,0,0,.55);transform:translate(-50%,-50%) rotate(var(--rot,0deg))}
+.ctl[class*=look-] .cb.on{background:linear-gradient(#3a434f,#1d2229);color:transparent;transform:translate(-50%,-44%) rotate(var(--rot,0deg));box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
+.ctl[class*=look-] .cb .sub,.ctl[class*=look-] .shb .sub{color:var(--ink)}
+.ctl.look-snes .shb{background:linear-gradient(#5f5a86,#38354f);color:#ece8ff;border-radius:20px 20px 7px 7px;box-shadow:inset 0 2px 0 rgba(255,255,255,.18),0 4px 0 rgba(0,0,0,.45)}
+.ctl.look-snes .shb.on{background:linear-gradient(#77729f,#4a4669);color:#fff}
+@media (prefers-reduced-motion:reduce){.ctl[class*=look-] .dpad{transition:none}}
+
+/* ---------- see-through cards (Style > Card see-through) ---------- */
+.glass{background:var(--panel);background:color-mix(in srgb,var(--panel) calc(100% - var(--cards-pct,0%)),transparent);-webkit-backdrop-filter:blur(calc(var(--cards,0) * 18px));backdrop-filter:blur(calc(var(--cards,0) * 18px))}
+.sheet{background:var(--sheet,#123f3f)}
+html.square{--radius:4px}
+html.square .cart,html.square .fcard,html.square .ccard,html.square .detail,html.square .game,html.square .file,html.square .tb,html.square .sheet,html.square .padwrap,html.square .add,html.square .play{border-radius:4px}
+
+/* ---------- plugin surfaces ---------- */
+.pbanner{background:var(--sun);color:#2a2208;font-weight:700;border-radius:12px;padding:10px 14px;margin:0 0 10px}
+.screen .poverlay{position:absolute;top:8px;right:8px;left:auto}
+.poverlay{position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));z-index:80;background:rgba(0,0,0,.7);color:#b6ff9e;font:700 13px/1 "Chakra Petch",monospace;border-radius:8px;padding:6px 8px;pointer-events:none}
+
+/* ---------- small shared bits ---------- */
+.chip{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;vertical-align:middle;white-space:nowrap}
+.chip.ok{background:var(--mint);color:#10302b}.chip.need{background:var(--coral);color:#2a1008}.chip.opt{background:rgba(255,255,255,.14);color:var(--ink)}.chip.soon{background:#c9a2ff;color:#24123f}
+.cbadge{display:inline-grid;place-items:center;min-width:44px;height:26px;padding:0 6px;border-radius:7px;background:var(--c);color:#1d2025;font:400 12px/1 Bungee,Impact,sans-serif;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
+.switch{position:relative;flex:none;width:52px;height:30px;border-radius:15px;background:rgba(255,255,255,.18);transition:background .15s}
+.switch::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .15s}
+.switch[aria-checked=true]{background:var(--mint)}
+.switch[aria-checked=true]::after{transform:translateX(22px);background:#10302b}
+.sheet h3{font-size:15px;margin:18px 0 8px}
+.sheet.wide{max-height:90%}
+@media(min-width:760px){.sheet.wide{width:640px;margin-left:-320px;max-height:calc(100% - 48px)}}
+.mini{height:40px;padding:0 14px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700;font-size:14px}
+.mini.go{background:var(--sun);color:#2a2208}
+.mini:disabled{opacity:.35;cursor:default}

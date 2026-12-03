@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>SA LINK OS</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+<style>
+/* Drawn over the game: SA LINK OS shows the game underneath this page (android-src/salinkos). Everything
+   that isn't a control stays see-through. */
+html,body{background:transparent!important;overflow:hidden;height:100%}
+body::before{display:none}
+#game{position:fixed;pointer-events:none}
+#pad{position:fixed;inset:0;height:auto;min-height:0}
+#pad.below{top:var(--padtop);bottom:0}
+.obar{position:fixed;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:20}
+.obar .tb{height:38px;min-width:38px;padding:0 12px;background:rgba(10,14,14,.55);font-size:14px}
+.obar .tb[aria-pressed=true]{background:var(--sun);color:#2a2208}
+.portrait .obar{left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));transform:none;align-items:center}
+.obar .t{display:none;flex:1;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.portrait .obar .t{display:block}
+.card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;background:rgba(10,22,22,.94);border-radius:18px;padding:18px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.card h2{margin:0 0 6px;font-size:19px;line-height:1.2}
+.card p{margin:0;color:var(--dim)}
+.card .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.card pre,.mbox pre{text-align:left;font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.4);border-radius:10px;padding:10px;max-height:40vh;overflow:auto;margin:12px 0 0;user-select:text;-webkit-user-select:text}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;font-weight:700;background:var(--sun);color:#2a2208}
+.pill.ghost{background:rgba(255,255,255,.12);color:var(--ink)}
+.spin{width:28px;height:28px;margin:0 auto 10px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--sun);animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+.menu{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+.mbox{width:min(560px,100%);max-height:100%;overflow:auto;background:#123f3f;border-radius:20px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.mhead{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.mhead h2{margin:0;font-size:18px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mhead small{color:var(--dim);font-weight:600;white-space:nowrap}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.mgrid button{min-height:48px;border-radius:12px;background:rgba(0,0,0,.24);font-weight:700;padding:0 12px;text-align:left}
+.mgrid button.go{background:var(--sun);color:#2a2208}
+.mgrid button[aria-pressed=true]{background:var(--ink);color:#1d2025}
+.msec{margin:16px 0 8px;font-size:15px}
+.slotrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.slotrow span{font-weight:600}.slotrow small{display:block;color:var(--dim);font-weight:500}
+.slotrow button{min-height:40px;padding:0 14px;border-radius:10px;background:rgba(255,255,255,.12);font-weight:700}
+.slotrow button:disabled{opacity:.4}
+.gfx{display:flex;flex-wrap:wrap;gap:6px}
+.gfx button{min-height:44px;padding:0 16px;border-radius:12px;background:rgba(0,0,0,.24);font-weight:700}
+.gfx button[aria-pressed=true]{background:var(--sun);color:#2a2208}
+.oopt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.oopt span{font-size:14px;font-weight:600}
+.oopt select{height:40px;border:0;border-radius:10px;background:rgba(0,0,0,.3);color:var(--ink);font-weight:600;padding:0 8px;min-width:0}
+</style>
+</head>
+<body>
+<div id="game" aria-hidden="true"></div>
+<div id="pad"></div>
+<div class="obar" id="obar">
+  <span class="t" id="otitle"></span>
+  <button class="tb" id="menuBtn" type="button" aria-label="Menu">Menu</button>
+  <button class="tb" id="ffBtn" type="button" aria-pressed="false" aria-label="Fast forward">⏩</button>
+</div>
+
+<div class="card" id="status" hidden>
+  <div class="spin" id="spin"></div>
+  <h2 id="stTitle"></h2>
+  <p id="stText"></p>
+  <div class="row" id="stBtns"></div>
+  <pre id="stLog" hidden></pre>
+</div>
+
+<div class="menu" id="menu" hidden>
+  <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="mhead"><h2 id="mTitle"></h2><small id="mEngine"></small></div>
+    <div class="mgrid">
+      <button class="go" id="mResume" type="button">Back to the game</button>
+      <button id="mQuit" type="button">Save and quit</button>
+      <button id="mFast" type="button" aria-pressed="false">Fast forward</button>
+      <button id="mPad" type="button" aria-pressed="true">Touch controls</button>
+      <button id="mReset" type="button">Restart game</button>
+      <button id="mQuitNo" type="button">Quit without saving</button>
+    </div>
+    <h3 class="msec">Saved states</h3>
+    <div id="mSlots"></div>
+    <h3 class="msec">Graphics</h3>
+    <div class="gfx" id="mGfx"></div>
+    <p class="hint" id="mGfxNow"></p>
+    <h3 class="msec">Emulator settings</h3>
+    <p class="hint" id="mOptHint">Changes are kept for every game on this console. Some only take effect after you quit and start the game again.</p>
+    <div id="mOpts"></div>
+    <h3 class="msec">Details</h3>
+    <button class="pill ghost" id="mLog" type="button">Show the emulator log</button>
+    <pre id="mLogText" hidden></pre>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/db.js"></script>
+<script src="js/consoles.js"></script>
+<script src="js/skins.js"></script>
+<script src="js/controller.js"></script>
+<script src="js/os.js"></script>
+</body>
+</html>
