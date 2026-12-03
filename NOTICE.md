@@ -38,6 +38,8 @@ copyright and license.
 | [Dolphin](https://github.com/libretro/dolphin) (libretro core) | SA LINK OS GameCube and Wii | GPL-2.0-or-later |
 | [PPSSPP](https://github.com/hrydgard/ppsspp) (libretro core) | SA LINK OS PSP | GPL-2.0-or-later |
 | [Flycast](https://github.com/flyinghead/flycast) (libretro core) | SA LINK OS Dreamcast | GPL-2.0 |
+| [LZMA SDK / 7-Zip C code](https://www.7-zip.org/sdk.html) by Igor Pavlov | Unpacking .7z games in SA LINK OS (`android-src/salinkos/cpp/lzma`) | Public domain |
+| [UnRAR](https://www.rarlab.com/rar_add.htm) by Alexander Roshal | Unpacking .rar games in SA LINK OS (`android-src/salinkos/cpp/unrar`, built as its own library, `libsalinkrar.so`) | UnRAR license (below and `android-src/salinkos/cpp/unrar/license.txt`) |
 | [libretro API header](https://github.com/libretro/RetroArch/blob/master/libretro-common/include/libretro.h) | Parts of `android-src/salinkos/cpp/libretro_min.h` | MIT |
 | [Capacitor](https://capacitorjs.com/) | The Android app shell | MIT |
 | [Electron](https://www.electronjs.org/) and electron-updater | The Windows app shell and its updates | MIT |
@@ -45,3 +47,11 @@ copyright and license.
 | Free games in the Free games list | Playable homebrew | Each game's own license, shown next to it in the app |
 
 No games, BIOS files, firmware or keys are included. People add their own.
+
+### UnRAR
+
+SA LINK OS uses the unmodified UnRAR source code to open .rar files. Its license says:
+
+> UnRAR source code may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR compression algorithm, which is proprietary. Distribution of modified UnRAR source code in separate form or as a part of other software is permitted, provided that full text of this paragraph, starting from "UnRAR source code" words, is included in license, or in documentation if license is not available, and in source code comments of resulting package.
+
+The full UnRAR license is in `android-src/salinkos/cpp/unrar/license.txt`.

@@ -14,7 +14,7 @@ mkdir -p ci-android "$SRC/cpp" "$SRC/jniLibs/arm64-v8a" "$SRC/assets/os"
 : > "$REPORT"
 say() { echo "$@" | tee -a "$REPORT"; }
 
-cp android-src/salinkos/cpp/* "$SRC/cpp/"
+cp -r android-src/salinkos/cpp/. "$SRC/cpp/"
 cp android-src/salinkos/*.java "$SRC/java/com/wessage/salinkstation/"
 
 BOT=https://buildbot.libretro.com

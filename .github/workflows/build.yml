@@ -18,7 +18,7 @@ env:
   EJS_VERSION: 4.2.3
   # Raise when the Android shell changes (capacitor.config.json, android-src/). Phones then get a
   # "needs a new app install" prompt instead of a downloaded update.
-  NATIVE_VERSION: 11
+  NATIVE_VERSION: 12
   BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:

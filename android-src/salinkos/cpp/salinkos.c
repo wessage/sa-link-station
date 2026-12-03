@@ -743,7 +743,7 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
          if (!ok) {
             char list[256]; snprintf(list, sizeof list, "%s", exts);
             for (char *c = list; *c; c++) if (*c == '|') *c = ' ';
-            snprintf(err, sizeof err, "This emulator can't open .%s files. It opens: %s. If the game is inside an archive (.zip, .7z, .rar), unpack it first.", ext, list);
+            snprintf(err, sizeof err, "This emulator can't open .%s files. It opens: %s.", ext, list);
             goto fail;
          }
       }

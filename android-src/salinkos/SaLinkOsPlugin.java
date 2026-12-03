@@ -49,6 +49,8 @@ public class SaLinkOsPlugin extends Plugin {
             // built without SA LINK OS emulators
         }
         r.put("cores", cores);
+        r.put("unpack", true);      // the game screen unpacks .zip, .7z and .rar games itself
+        r.put("systemFiles", true); // system files go in with systemNeeds/systemChunk, not inside play()
         call.resolve(r);
     }
 
@@ -73,8 +75,10 @@ public class SaLinkOsPlugin extends Plugin {
         } catch (Exception e) { /* handled below */ }
         if (lib == null) { call.reject("This emulator isn’t built into this version of the app"); return; }
 
-        // system files (BIOS) from Setup go where the emulator looks for them
-        File sysDir = new File(new File(getContext().getFilesDir(), "os"), "system");
+        // system files (BIOS) from Setup go where the emulator looks for them. The app sends them beforehand
+        // with systemChunk; older pages sent them here, which only works for small files, because Android
+        // keeps a copy of this call while the game plays and can't hold a large one.
+        File sysDir = sysDir();
         try {
             String top = sysDir.getCanonicalPath() + File.separator;
             JSArray bios = call.getArray("bios", new JSArray());
@@ -240,6 +244,61 @@ public class SaLinkOsPlugin extends Plugin {
             int n;
             while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
             return b.toByteArray();
+        }
+    }
+
+    // ---------- system files (BIOS) from Setup, copied into the emulators' system folder ----------
+    private File sysDir() { return new File(new File(getContext().getFilesDir(), "os"), "system"); }
+    private File sysFile(String path) throws java.io.IOException {
+        File dir = sysDir(), f = new File(dir, path == null ? "" : path);
+        if (path == null || path.isEmpty() || !f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) throw new java.io.IOException("Bad file name");
+        return f;
+    }
+    private android.content.SharedPreferences sysStamps() {
+        return getContext().getSharedPreferences("salinkos-system", android.content.Context.MODE_PRIVATE);
+    }
+    /** Which of these files aren't in the system folder yet: { files: [{ path, stamp }] } → { need: [path] } */
+    @PluginMethod
+    public void systemNeeds(PluginCall call) {
+        JSArray need = new JSArray();
+        try {
+            JSArray files = call.getArray("files", new JSArray());
+            android.content.SharedPreferences st = sysStamps();
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject f = files.getJSONObject(i);
+                String path = f.optString("path"), stamp = f.optString("stamp");
+                File out = sysFile(path);
+                if (!out.isFile() || stamp.isEmpty() || !stamp.equals(st.getString(path, null))) need.put(path);
+            }
+        } catch (Exception e) {
+            call.reject("Couldn’t check the system files: " + e.getMessage());
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("need", need);
+        call.resolve(r);
+    }
+    /** One piece of a system file: { path, stamp, offset, data (base64), last }. It's put in place after the last piece. */
+    @PluginMethod
+    public void systemChunk(PluginCall call) {
+        try {
+            String path = call.getString("path");
+            File out = sysFile(path), part = new File(out.getPath() + ".part");
+            long offset = call.getLong("offset", 0L);
+            if (offset == 0) out.getParentFile().mkdirs();
+            try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(part, "rw")) {
+                if (offset == 0) f.setLength(0);
+                f.seek(offset);
+                f.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
+            }
+            if (Boolean.TRUE.equals(call.getBoolean("last", false))) {
+                out.delete();
+                if (!part.renameTo(out)) throw new java.io.IOException("rename");
+                sysStamps().edit().putString(path, call.getString("stamp", "")).apply();
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn’t copy the system files: " + e.getMessage());
         }
     }
 

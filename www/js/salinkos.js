@@ -66,9 +66,15 @@ function mainFile(list, exts) {
 const clean = (n) => String(n).replace(/\\/g, '/').replace(/^\/+/, '');
 const CHUNK = 2 << 20;
 async function stage(g, c, blob, progress) {
-  const have = await call('staged', { gameId: g.id }).catch(() => ({}));
-  if (have && have.path) return have.path;
-  const list = await entriesOf(blob, g.name);
+  const done0 = await call('staged', { gameId: g.id }).catch(() => ({}));
+  if (done0 && done0.path) return done0.path;
+  let list = null;
+  // the game screen unpacks .7z, .rar and compressed .zip games itself (without holding them in memory), so
+  // those go across as they are; uncompressed zips (the app's own disc packs) are still read in place
+  if (have && have.unpack && /\.(zip|7z|rar)$/i.test(g.name || '')) {
+    if (/\.zip$/i.test(g.name)) list = await zipEntries(blob).catch(() => null);
+    if (!list || !list.length) list = [{ name: clean(g.name).split('/').pop(), blob }];
+  } else list = await entriesOf(blob, g.name);
   const total = list.reduce((n, f) => n + f.blob.size, 0) || 1;
   let done = 0;
   for (const f of list) {
@@ -82,6 +88,24 @@ async function stage(g, c, blob, progress) {
   }
   return (await call('stageDone', { gameId: g.id, main: clean(mainFile(list, c.ext)) })).path;
 }
+// system files (BIOS) from Setup: only the ones that changed since the last game go across, in small pieces
+async function putSystem(list) {
+  if (!list.length) return;
+  const need = new Set(((await call('systemNeeds', { files: list.map((x) => ({ path: x.path, stamp: x.stamp })) })) || {}).need || []);
+  for (const x of list) {
+    if (!need.has(x.path)) continue;
+    const size = x.blob.size;
+    try {
+      if (!size) { await call('systemChunk', { path: x.path, stamp: x.stamp, offset: 0, data: '', last: true }); continue; }
+      for (let o = 0; o < size; o += CHUNK) {
+        await call('systemChunk', { path: x.path, stamp: x.stamp, offset: o, data: await b64(x.blob.slice(o, o + CHUNK)), last: o + CHUNK >= size });
+      }
+    } catch (e) {
+      if (e && /copy the system files/.test(e.message || '')) throw e; // the phone couldn't write it
+      // a file the browser can't read any more: the emulator runs without it, as before
+    }
+  }
+}
 S.salinkos = {
   native,
   ready: () => ready,
@@ -91,7 +115,10 @@ S.salinkos = {
     return (have.cores || []).some((x) => x.core === c.os.core);
   },
   name: (c) => 'SA LINK OS ' + c.name,
+  /** Can this copy of the app do it? 'unpack': .zip/.7z/.rar games; 'systemFiles': BIOS sent with putSystem */
+  can: (what) => !!(have && have[what]),
   b64,
+  putSystem,
   play: (opts) => call('play', opts),
   stage,
   forget: (gameId) => call('forget', { gameId }).catch(() => {}),

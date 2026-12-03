@@ -34,4 +34,8 @@ final class SaLinkOsNative {
     static native boolean nativeViewport(int[] out);
     static native String nativeMessage();
     static native void nativeUnload();
+    /** Unpacks a .7z file into dir. Returns the unpacked files' names, one per line, or "!" and a message. */
+    static native String nativeUnpack7z(String archive, String dir);
+    /** How far nativeUnpack7z is, in thousandths. Safe from any thread. */
+    static native int nativeUnpackProgress();
 }

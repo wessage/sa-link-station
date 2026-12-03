@@ -227,49 +227,15 @@ public class SaLinkOsActivity extends Activity {
             if (pathExtra != null && !pathExtra.isEmpty()) {
                 if (!new File(pathExtra).isFile()) { fail("Couldn’t find " + title + " in SA LINK OS’s games folder. Go back and tap Play again."); return; }
                 gamePath = pathExtra;
-                note("game path: " + gamePath);
-                ui.post(this::startGl);
-                return;
-            }
-            if (pfd != null) { try { pfd.close(); } catch (Exception e) { /* reopening */ } }
-            pfd = getContentResolver().openFileDescriptor(Uri.parse(uriText), "r");
-            if (pfd == null) throw new Exception("open");
-            String fd = "/proc/self/fd/" + pfd.getFd();
-            String real = null;
-            try { real = storagePath(Os.readlink(fd)); } catch (Exception e) { /* not a plain file */ }
-            note("game: " + fileName + " -> " + real + (Build.VERSION.SDK_INT >= 30 ? ", all files access " + Environment.isExternalStorageManager() : ""));
-            if (real != null && readable(real)) {
-                // the game's own path: emulators can also open the files next to it (.gdi and .cue tracks)
-                gamePath = real;
-            } else {
-                String ext = "bin";
-                if (fileName != null && fileName.lastIndexOf('.') > 0) ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
-                gameLink = new File(getCacheDir(), "game." + ext);
-                gameLink.delete();
-                // emulators pick how to read a game from its file name, so it gets a name with the right ending
-                // that points at the already-open file
-                Os.symlink(fd, gameLink.getPath());
-                if (readable(gameLink.getPath())) gamePath = gameLink.getPath();
-            }
-            if (gamePath == null) {
-                if (real == null) {
-                    fail(title + " is in cloud storage or an app SA LINK OS can’t read from. Download it to your phone’s storage, then remove it here and add it again from there.");
-                    return;
-                }
-                // Android only lets an app read a game by its path with "All files access"
-                note("game file can't be read by path: asking for All files access");
-                awaitingFiles = true;
-                event("{\"type\":\"files\"}");
+            } else if (!openUri()) {
                 return;
             }
             note("game path: " + gamePath);
-            String lower = gamePath.toLowerCase();
-            if (lower.endsWith(".7z") || lower.endsWith(".rar")) {
-                fail(title + " is packed in a ." + lower.substring(lower.lastIndexOf('.') + 1) + " archive, which " + engine
-                    + " can’t open. Unpack it with a file manager app (Files by Google, ZArchiver or similar), then remove it here and add the unpacked game file.");
-                return;
-            }
-            if (lower.endsWith(".zip") && getIntent().getBooleanExtra("unzip", false)) gamePath = unzipped(gamePath);
+            // a game packed in a .zip, .7z or .rar is unpacked first, so every emulator can open it. Zips only
+            // when the page says so: some emulators (arcade) read their games as zips.
+            String kind = archiveKind(gamePath);
+            boolean unzip = getIntent().getBooleanExtra("unzip", false);
+            if (kind != null && (unzip || !kind.equals("zip"))) gamePath = unpacked(gamePath, kind, unzip);
         } catch (SecurityException e) {
             fail("SA LINK STATION lost permission to read this game. Go back, remove it and add it again.");
             return;
@@ -281,53 +247,240 @@ public class SaLinkOsActivity extends Activity {
         ui.post(this::startGl);
     }
 
-    /** A zipped game, unpacked once into SA LINK OS's games folder (again only if the zip changes). */
-    private String unzipped(String zip) throws Exception {
-        File src = new File(zip);
-        File dir = new File(new File(osDir, "games"), safe(gameId));
-        File mark = new File(dir, ".from");
-        String stamp = src.length() + "/" + src.lastModified();
-        File main = new File(dir, ".main");
-        if (mark.exists() && main.exists()) {
-            try (FileInputStream a = new FileInputStream(mark); FileInputStream b = new FileInputStream(main)) {
-                byte[] ma = new byte[(int) mark.length()], mb = new byte[(int) main.length()];
-                a.read(ma); b.read(mb);
-                File f = new File(dir, new String(mb, "UTF-8").trim());
-                if (new String(ma, "UTF-8").equals(stamp) && f.isFile()) { note("using unpacked copy " + f.getPath()); return f.getPath(); }
-            }
+    /** Opens the game the player picked (a content:// address) by a path the emulator can read. False: not now. */
+    private boolean openUri() throws Exception {
+        if (pfd != null) { try { pfd.close(); } catch (Exception e) { /* reopening */ } }
+        pfd = getContentResolver().openFileDescriptor(Uri.parse(uriText), "r");
+        if (pfd == null) throw new Exception("open");
+        String fd = "/proc/self/fd/" + pfd.getFd();
+        String real = null;
+        try { real = storagePath(Os.readlink(fd)); } catch (Exception e) { /* not a plain file */ }
+        note("game: " + fileName + " -> " + real + (Build.VERSION.SDK_INT >= 30 ? ", all files access " + Environment.isExternalStorageManager() : ""));
+        if (real != null && readable(real)) {
+            // the game's own path: emulators can also open the files next to it (.gdi and .cue tracks)
+            gamePath = real;
+        } else {
+            String ext = "bin";
+            if (fileName != null && fileName.lastIndexOf('.') > 0) ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
+            gameLink = new File(getCacheDir(), "game." + ext);
+            gameLink.delete();
+            // emulators pick how to read a game from its file name, so it gets a name with the right ending
+            // that points at the already-open file
+            Os.symlink(fd, gameLink.getPath());
+            if (readable(gameLink.getPath())) gamePath = gameLink.getPath();
         }
-        String[] kinds = getIntent().getStringArrayExtra("exts");
-        String top = dir.getCanonicalPath() + File.separator, best = null, sheet = null, kind = null;
-        long bestSize = -1, total = Math.max(1, src.length()), done = 0, lastShown = 0;
-        mark.delete(); main.delete();
+        if (gamePath == null) {
+            if (real == null) {
+                fail(title + " is in cloud storage or an app SA LINK OS can’t read from. Download it to your phone’s storage, then remove it here and add it again from there.");
+                return false;
+            }
+            // Android only lets an app read a game by its path with "All files access"
+            note("game file can't be read by path: asking for All files access");
+            awaitingFiles = true;
+            event("{\"type\":\"files\"}");
+            return false;
+        }
+        return true;
+    }
+
+    // ---------- packed games: .zip, .7z and .rar ----------
+    /** "zip", "7z" or "rar" for a game packed in one of those (by its first bytes, else its name), or null. */
+    private static String archiveKind(String path) {
+        String l = path.toLowerCase();
+        boolean named = l.endsWith(".zip") || l.endsWith(".7z") || l.endsWith(".rar");
+        byte[] b = new byte[8];
+        int n = 0;
+        try (FileInputStream in = new FileInputStream(path)) { n = in.read(b); } catch (Exception e) { /* by name */ }
+        if (n >= 4 && b[0] == 'P' && b[1] == 'K' && (b[2] == 3 || b[2] == 5 || b[2] == 7) && named) return "zip";
+        if (n >= 6 && (b[0] & 0xff) == 0x37 && (b[1] & 0xff) == 0x7a && (b[2] & 0xff) == 0xbc && (b[3] & 0xff) == 0xaf && b[4] == 0x27 && b[5] == 0x1c) return "7z";
+        if (n >= 6 && b[0] == 'R' && b[1] == 'a' && b[2] == 'r' && b[3] == '!' && b[4] == 0x1a && b[5] == 0x07) return "rar";
+        if (!named) return null;
+        return l.endsWith(".zip") ? "zip" : l.endsWith(".7z") ? "7z" : "rar";
+    }
+
+    private volatile long zipDone, zipTotal;
+    private volatile boolean unpacking;
+
+    /**
+     * A packed game, unpacked once into SA LINK OS's games folder (again only if the packed file changes).
+     * Returns the file the emulator opens: a disc sheet (.cue, .gdi, .m3u), else a file of the console's own
+     * kind, else the biggest.
+     */
+    private String unpacked(String archive, String kind, boolean unzip) throws Exception {
+        File src = new File(archive);
+        File gameDir = new File(new File(osDir, "games"), safe(gameId)), dir = new File(gameDir, "unpacked");
+        String top = gameDir.getCanonicalPath() + File.separator;
+        boolean staged = src.getCanonicalPath().startsWith(top); // copied in by the app
+        // the picked file's address stays the same between plays; a path through /proc/self/fd doesn't
+        String from = staged || uriText == null ? src.getCanonicalPath() : uriText;
+        String stamp = from + "\n" + src.length() + "/" + src.lastModified();
+        File mark = new File(dir, ".from"), main = new File(dir, ".main");
+        if (mark.isFile() && main.isFile()) {
+            File f = new File(dir, text(main).trim());
+            if (text(mark).equals(stamp) && f.isFile()) { note("using unpacked copy " + f.getPath()); return f.getPath(); }
+        }
+        // build 31 unzipped games straight into the game's folder
+        File old = new File(gameDir, ".from");
+        if (old.exists()) {
+            if (staged) old.delete();
+            else deleteTree(gameDir);
+        }
+        deleteTree(dir);
+        if (!dir.mkdirs()) throw new Exception("mkdirs " + dir);
+        if (dir.getUsableSpace() < src.length()) {
+            error = "There isn’t enough free space on your phone to unpack " + title + ". Free up at least "
+                + (src.length() >> 20) * 2 + " MB, or unpack it with a file manager app and add the game file instead.";
+            throw new Exception("no space");
+        }
+
+        String err = unpackInto(src, kind, dir);
+        String pick = err == null ? pickMain(dir) : null;
+        if (err == null && pick == null) err = "There’s nothing inside it.";
+        // a game packed twice (a .zip inside a .7z): unpack the inner one too
+        String inner = pick == null ? null : archiveKind(new File(dir, pick).getPath());
+        if (err == null && inner != null && (unzip || !inner.equals("zip"))) {
+            File in = new File(dir, pick), innerDir = new File(dir, ".inner");
+            innerDir.mkdirs();
+            err = unpackInto(in, inner, innerDir);
+            in.delete();
+            String p2 = err == null ? pickMain(innerDir) : null;
+            if (err == null && p2 == null) err = "There’s nothing inside it.";
+            pick = ".inner/" + p2;
+        }
+        if (err != null) {
+            deleteTree(dir);
+            error = "Couldn’t unpack " + title + ". " + err;
+            throw new Exception("unpack: " + err);
+        }
+        try (FileOutputStream f = new FileOutputStream(main)) { f.write(pick.getBytes("UTF-8")); }
+        try (FileOutputStream f = new FileOutputStream(mark)) { f.write(stamp.getBytes("UTF-8")); }
+        File game = new File(dir, pick);
+        if (staged) {
+            // the app's own copy of the packed file isn't needed any more: it plays from the unpacked game
+            File stagedMain = new File(gameDir, ".main");
+            try (FileOutputStream f = new FileOutputStream(stagedMain)) { f.write(("unpacked/" + pick).getBytes("UTF-8")); }
+            src.delete();
+        }
+        setStatus("Opening " + title);
+        note("unpacked " + kind + " to " + game.getPath());
+        return game.getPath();
+    }
+
+    /** Unpacks src into dir, showing how far it got. Returns null when it worked, else why it didn't. */
+    private String unpackInto(File src, String kind, File dir) {
+        unpacking = true;
+        final String what = "Unpacking " + title + " (first time only)";
+        setStatus(what);
+        Thread shown = new Thread(() -> {
+            int last = -1;
+            while (unpacking) {
+                int k;
+                try {
+                    k = kind.equals("7z") ? SaLinkOsNative.nativeUnpackProgress() / 10
+                        : kind.equals("rar") ? SaLinkRar.nativeRarProgress() / 10
+                        : (int) (zipTotal > 0 ? zipDone * 100 / zipTotal : 0);
+                } catch (Throwable t) { k = 0; }
+                k = Math.max(0, Math.min(99, k));
+                if (k != last) { last = k; setStatus(what + ": " + k + "%"); }
+                try { Thread.sleep(400); } catch (InterruptedException e) { return; }
+            }
+        }, "salinkos-unpack-progress");
+        shown.start();
+        try {
+            String list;
+            if (kind.equals("7z")) list = SaLinkOsNative.nativeUnpack7z(src.getPath(), dir.getPath());
+            else if (kind.equals("rar")) {
+                try { list = SaLinkRar.nativeUnrar(src.getPath(), dir.getPath()); }
+                catch (Throwable t) { Log.e(TAG, "unrar", t); return "This version of the app can’t open .rar files. Unpack it with a file manager app and add the game file."; }
+            } else list = unzipInto(src, dir);
+            if (list != null && list.startsWith("!")) return list.substring(1) + ".";
+            note("unpacked: " + (list == null ? "" : list.replace('\n', ',')));
+            return null;
+        } catch (Exception e) {
+            Log.e(TAG, "unpack", e);
+            return e.getMessage() != null && e.getMessage().startsWith("!") ? e.getMessage().substring(1) : "The file may be damaged or not fully downloaded.";
+        } finally {
+            unpacking = false;
+            shown.interrupt();
+        }
+    }
+
+    private String unzipInto(File src, File dir) throws Exception {
+        String top = dir.getCanonicalPath() + File.separator;
+        StringBuilder list = new StringBuilder();
         byte[] buf = new byte[1 << 16];
-        try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.BufferedInputStream(new FileInputStream(src), 1 << 16))) {
-            java.util.zip.ZipEntry e;
-            while ((e = z.getNextEntry()) != null) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(src)) {
+            long total = 0;
+            for (java.util.Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements();) total += Math.max(0, en.nextElement().getSize());
+            zipTotal = Math.max(1, total);
+            zipDone = 0;
+            for (java.util.Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements();) {
+                ZipEntry e = en.nextElement();
                 File out = new File(dir, e.getName());
                 if (e.isDirectory() || !out.getCanonicalPath().startsWith(top)) continue;
                 out.getParentFile().mkdirs();
-                long size = 0;
-                try (OutputStream os = new FileOutputStream(out)) {
+                try (InputStream in = z.getInputStream(e); OutputStream os = new FileOutputStream(out)) {
                     int n;
-                    while ((n = z.read(buf)) > 0) {
-                        os.write(buf, 0, n); size += n; done += n;
-                        if (done - lastShown > (32 << 20)) { lastShown = done; setStatus("Unpacking " + title + " (first time only): " + Math.min(99, done * 100 / total) + "%"); }
-                    }
+                    while ((n = in.read(buf)) > 0) { os.write(buf, 0, n); zipDone += n; }
+                } catch (java.io.IOException io) {
+                    if (dir.getUsableSpace() < (1 << 20)) throw new Exception("!Couldn’t write the game. Is the phone’s storage full?");
+                    throw io;
                 }
-                String rel = out.getCanonicalPath().substring(top.length()), l = rel.toLowerCase();
-                if (l.matches(".*\\.(cue|gdi|m3u|ccd)$")) sheet = rel;
-                if (kinds != null) for (String k : kinds) if (l.endsWith("." + k) && kind == null) kind = rel;
-                if (size > bestSize) { bestSize = size; best = rel; }
+                list.append(e.getName()).append('\n');
+            }
+        } catch (java.util.zip.ZipException e) {
+            throw new Exception("!This .zip file is damaged or packed in a way SA LINK OS can’t open (" + e.getMessage() + "). Unpack it with a file manager app and add the game file");
+        }
+        return list.toString();
+    }
+
+    /** The file the emulator opens, relative to dir: a playlist or disc sheet, else the console's own kind of file, else the biggest. */
+    private String pickMain(File dir) {
+        java.util.List<String> all = new java.util.ArrayList<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        todo.add("");
+        while (!todo.isEmpty()) {
+            String rel = todo.poll();
+            File[] list = new File(dir, rel).listFiles();
+            if (list == null) continue;
+            java.util.Arrays.sort(list);
+            for (File f : list) {
+                String name = f.getName(), r = rel.isEmpty() ? name : rel + "/" + name;
+                if (rel.isEmpty() && (name.equals(".from") || name.equals(".main") || name.equals(".inner"))) continue;
+                if (isLink(f)) continue; // only files the archive really holds
+                if (f.isDirectory()) todo.add(r); else all.add(r);
             }
         }
-        String pick = sheet != null ? sheet : kind != null ? kind : best;
-        if (pick == null) throw new Exception("empty zip");
-        try (FileOutputStream f = new FileOutputStream(main)) { f.write(pick.getBytes("UTF-8")); }
-        try (FileOutputStream f = new FileOutputStream(mark)) { f.write(stamp.getBytes("UTF-8")); }
-        setStatus("Opening " + title);
-        note("unpacked to " + new File(dir, pick).getPath());
-        return new File(dir, pick).getPath();
+        String[] kinds = getIntent().getStringArrayExtra("exts");
+        String playlist = null, sheet = null, own = null, big = null;
+        long ownSize = -1, bigSize = -1;
+        for (String r : all) {
+            String l = r.toLowerCase();
+            long size = new File(dir, r).length();
+            if (l.endsWith(".m3u") && playlist == null) playlist = r;
+            if (l.matches(".*\\.(cue|gdi|ccd|toc)$") && sheet == null) sheet = r;
+            if (kinds != null) for (String k : kinds) if (l.endsWith("." + k.toLowerCase()) && size > ownSize) { own = r; ownSize = size; }
+            if (size > bigSize) { big = r; bigSize = size; }
+        }
+        return playlist != null ? playlist : sheet != null ? sheet : own != null ? own : big;
+    }
+
+    private static String text(File f) throws Exception {
+        try (FileInputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        }
+    }
+    private static void deleteTree(File f) {
+        File[] list = f.listFiles();
+        if (list != null) for (File c : list) { if (c.isDirectory() && !isLink(c)) deleteTree(c); else c.delete(); }
+        f.delete();
+    }
+    private static boolean isLink(File f) {
+        try { return android.system.OsConstants.S_ISLNK(Os.lstat(f.getPath()).st_mode); } catch (Exception e) { return false; }
     }
 
     /** The path apps use for a file in shared storage, from the path its open file descriptor shows. */

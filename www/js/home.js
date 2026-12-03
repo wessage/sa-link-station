@@ -116,8 +116,10 @@ async function addExternal(c) {
   let r;
   try { r = await S.external.pick(); } catch (e) { toast('Couldn’t open the file picker'); return; }
   const picked = (r && r.files) || [];
-  // emulators read games from the phone's storage as they are, so a .7z or .rar has to be unpacked first
-  const packed = picked.filter((f) => /\.(7z|rar)$/i.test(f.name || ''));
+  // SA LINK OS unpacks .zip, .7z and .rar games itself; other emulator apps read games as they are, so for
+  // those a .7z or .rar has to be unpacked first
+  const unpacks = !externalOn(c) && S.salinkos && S.salinkos.can('unpack');
+  const packed = unpacks ? [] : picked.filter((f) => /\.(7z|rar)$/i.test(f.name || ''));
   const list = picked.filter((f) => !packed.includes(f));
   if (packed.length) {
     info(packed.length === 1 ? `Unpack ${cleanTitle(packed[0].name || 'this game')} first` : 'Unpack these games first',
@@ -165,7 +167,7 @@ async function playOs(g, resume) {
     if (!path || !f.blob) continue;
     const bf = (c.bios || []).find((x) => x.f.toLowerCase() === base(path));
     if (bf && slotProblem(bf, f.size || 0)) continue; // a wrong file in the slot would stop the emulator
-    try { bios.push({ path, data: await S.salinkos.b64(f.blob) }); } catch (e) { /* skip unreadable file */ }
+    bios.push({ path, blob: f.blob, stamp: `${f.key}|${f.size || f.blob.size}|${f.added || 0}` });
   }
   const missing = (c.bios || []).filter((b) => b.req && !b.folder && !b.any && !bios.some((x) => base(x.path) === b.f.toLowerCase()));
   if (missing.length && !c.os.hle) {
@@ -180,14 +182,39 @@ async function playOs(g, resume) {
     options.push(...c.os.hle);
     toast(`Playing without ${needed.map((b) => b.f).join(', ')}. Add it under Setup if a game doesn’t start.`);
   }
-  // the controller layout, sizes and button choices travel with the game
+  // the controller layout, sizes and button choices travel with the game. Android keeps a copy of everything
+  // sent with play() while the game runs and closes the app if that copy is too big, so it stays small.
   const graphics = g.graphics || 'auto';
   const prefs = {};
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k.startsWith('salink:') && v && v.length < 65536) prefs[k] = v; } } catch (e) { /* none */ }
+  let prefsSize = 0;
+  try {
+    const all = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k.startsWith('salink:') && v && v.length < 65536) all.push([k, v]); }
+    all.sort((a, b) => a[1].length - b[1].length);
+    for (const [k, v] of all) { if (prefsSize + v.length > 150000) break; prefs[k] = v; prefsSize += k.length + v.length; }
+  } catch (e) { /* none */ }
+  // the system files go across first, in small pieces, and only when they changed since the last game
+  let inline = [];
+  try {
+    if (S.salinkos.can('systemFiles')) await S.salinkos.putSystem(bios);
+    else {
+      for (const x of bios) inline.push({ path: x.path, data: await S.salinkos.b64(x.blob) });
+      if (inline.reduce((n, x) => n + x.data.length, 0) > 400000) {
+        info('Update SA LINK STATION', `${c.name}’s system files are too big for this version of the app to pass to ${name}. Update the app (Check for updates, under Updates), then tap Play again.`, [{ label: 'OK', go: true }]);
+        return;
+      }
+    }
+  } catch (e) {
+    info(`${name} couldn’t start`, (e && e.message) || 'The system files couldn’t be copied.', [{ label: 'OK', go: true }]);
+    return;
+  }
+  // packed games (.zip, .7z, .rar) are unpacked by SA LINK OS before the emulator opens them
+  const packedGame = /\.(zip|7z|rar)$/i.test(target.path || g.name || '');
+  const unzip = S.salinkos.can('unpack') ? packedGame : !!target.uri && /\.zip$/i.test(g.name || '');
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ ...target, unzip: !!target.uri && /\.zip$/i.test(g.name || ''), exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
+    r = await S.salinkos.play({ ...target, unzip, exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios: inline, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;
