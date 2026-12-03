@@ -189,10 +189,12 @@ function renderBar() {
   else if (st.status === 'updfailed') { say('The update didn’t finish', st.msg); act('Try again', installUpdate); }
 }
 
+// every time the app opens or comes back to the front (at most every 2 minutes)
 function autoCheck() {
-  if (PLATFORM === 'app' && navigator.onLine && Date.now() - store.get('lastCheck', 0) > 15 * 60000) check(false);
+  if (PLATFORM === 'app' && navigator.onLine && Date.now() - store.get('lastCheck', 0) > 2 * 60000) check(false);
 }
 addEventListener('online', autoCheck);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoCheck(); });
 
 // ---------- browser ----------
 async function saveOffline() {
