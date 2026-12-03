@@ -28,7 +28,7 @@ EXPORT void retro_set_environment(retro_environment_t cb) {
   env_cb = cb;
   static const struct retro_variable vars[] = {
     { "salinknes_region", "Region; Auto|NTSC|PAL" },
-    { "salinknes_overscan", "Hide the edge lines TVs cut off; On|Off" },
+    { "salinknes_overscan", "Hide the edges TVs cut off (games update the picture there); On|Off" },
     { "salinknes_aspect", "Picture shape; 4:3|Square pixels" },
     { "salinknes_sprite_limit", "8 sprites per line, like the console (some flicker); On|Off" },
     { NULL, NULL },
@@ -56,12 +56,15 @@ EXPORT void retro_get_system_info(struct retro_system_info *info) {
 }
 
 static double fps(void) { return N.region == REGION_PAL ? 50.0069789 : 60.0988139; }
+/* TVs hid about 8 pixels on every side, and games used that: Super Mario Bros. writes the next column of the
+ * level at the left edge, Super Mario Bros. 3 has stray colours at the right */
+static int width(void) { return opt_crop ? 240 : 256; }
 static int height(void) { return opt_crop ? 224 : 240; }
-static float aspect(void) { return opt_square ? 256.0f / height() : 4.0f / 3.0f; }
+static float aspect(void) { return opt_square ? (float)width() / height() : 4.0f / 3.0f; }
 
 EXPORT void retro_get_system_av_info(struct retro_system_av_info *info) {
   memset(info, 0, sizeof *info);
-  info->geometry.base_width = 256;
+  info->geometry.base_width = width();
   info->geometry.base_height = height();
   info->geometry.max_width = 256;
   info->geometry.max_height = 240;
@@ -178,8 +181,8 @@ EXPORT void retro_run(void) {
   N.ppu.frame_done = 0;
   // a frame: until the picture chip reaches vblank (bounded, in case of a stuck game)
   for (uint64_t start = N.cpu.cycle; !N.ppu.frame_done && N.cpu.cycle - start < 60000;) cpu_step();
-  int top = opt_crop ? 8 : 0;
-  video_cb(R.fb + top * 256, 256, height(), 256 * sizeof(uint16_t));
+  int edge = opt_crop ? 8 : 0;
+  video_cb(R.fb + edge * 256 + edge, width(), height(), 256 * sizeof(uint16_t));
   if (R.audio_n) { audio_batch_cb(R.audio, R.audio_n); R.audio_n = 0; }
 }
 
