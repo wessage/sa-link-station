@@ -736,7 +736,7 @@ JNIEXPORT void JNICALL JNI(nativeLogFile)(JNIEnv *env, jclass cls, jstring jpath
    char path[1024]; copy_str(env, jpath, path, sizeof path);
    pthread_mutex_lock(&log_mx);
    if (logf) fclose(logf);
-   logf = fopen(path, "w");
+   logf = fopen(path, "a"); /* the Java side starts the file */
    log_fd = logf ? fileno(logf) : -1;
    pthread_mutex_unlock(&log_mx);
    install_crash_handler();

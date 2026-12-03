@@ -133,20 +133,24 @@ public class SaLinkOsActivity extends Activity {
         stateDir = new File(osDir, "states");
         sysDir.mkdirs(); saveDir.mkdirs(); stateDir.mkdirs();
         sramPath = new File(saveDir, safe(gameId) + ".srm").getPath();
-        SaLinkOsNative.nativeLogFile(new File(osDir, "last.log").getPath());
+        // The log starts in Java, before the engine is loaded, so even a failure to load it is recorded;
+        // the engine then adds to the same file.
+        logFile = new File(osDir, "last.log");
+        try (FileOutputStream f = new FileOutputStream(logFile)) { f.write(("I starting " + engine + " for " + title + "\n").getBytes("UTF-8")); } catch (Exception e) { /* no log */ }
+        // while this file exists a game is starting or running; a clean exit removes it (see SaLinkOsPlugin.lastSession)
+        try (FileOutputStream f = new FileOutputStream(new File(osDir, "session.txt"))) {
+            f.write((title + "\n" + consoleId + "\n" + engine + "\n" + gameId).getBytes("UTF-8"));
+        } catch (Exception e) { /* no marker */ }
         // a Java error in this process is written to the log too, before Android ends it
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             java.io.StringWriter sw = new java.io.StringWriter();
             e.printStackTrace(new java.io.PrintWriter(sw));
             String trace = sw.toString();
-            note("E CRASH (Java) in " + t.getName() + ": " + (trace.length() > 1500 ? trace.substring(0, 1500) : trace));
+            javaLog("E CRASH (Java) in " + t.getName() + ": " + (trace.length() > 2000 ? trace.substring(0, 2000) : trace));
             if (prev != null) prev.uncaughtException(t, e);
         });
-        // while this file exists a game is starting or running; a clean exit removes it (see SaLinkOsPlugin.lastSession)
-        try (FileOutputStream f = new FileOutputStream(new File(osDir, "session.txt"))) {
-            f.write((title + "\n" + consoleId + "\n" + engine + "\n" + gameId).getBytes("UTF-8"));
-        } catch (Exception e) { /* no marker */ }
+        SaLinkOsNative.nativeLogFile(logFile.getPath());
         android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
         try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); } catch (Exception e) { /* unknown */ }
         note("device: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + "), "
@@ -165,6 +169,12 @@ public class SaLinkOsActivity extends Activity {
         setContentView(root);
         immersive();
 
+        makeOverlay();
+        new Thread(this::prepare, "salinkos-prepare").start();
+    }
+
+    /** The see-through page with the controller and menu. */
+    private void makeOverlay() {
         web = new WebView(this);
         web.setBackgroundColor(Color.TRANSPARENT);
         WebSettings ws = web.getSettings();
@@ -178,12 +188,22 @@ public class SaLinkOsActivity extends Activity {
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) { return true; }
+            // Android can end the page's drawing process when memory runs low. Without this the whole game
+            // would close with it; instead the page is simply made again and the game keeps going.
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                note("W the controller page stopped (" + (Build.VERSION.SDK_INT >= 26 && detail.didCrash() ? "crashed" : "closed by Android to free memory") + "); making it again");
+                pageReady = false;
+                ui.post(() -> {
+                    try { root.removeView(view); view.destroy(); } catch (Exception e) { /* already gone */ }
+                    if (!isFinishing()) makeOverlay();
+                });
+                return true;
+            }
         });
         web.addJavascriptInterface(new Bridge(), "SaLinkOs");
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(HOST + "os.html");
-
-        new Thread(this::prepare, "salinkos-prepare").start();
     }
 
     // ---------- getting ready: system files, the game file ----------
@@ -261,7 +281,14 @@ public class SaLinkOsActivity extends Activity {
     private static boolean readable(String path) {
         try (FileInputStream in = new FileInputStream(path)) { return in.read() >= 0; } catch (Exception e) { return false; }
     }
-    private void note(String s) { Log.i(TAG, s); try { SaLinkOsNative.nativeLog(s); } catch (Throwable t) { /* no log */ } }
+    private File logFile;
+    private void note(String s) { Log.i(TAG, s); try { SaLinkOsNative.nativeLog(s); } catch (Throwable t) { javaLog("I " + s); } }
+    /** Adds a line to the log without the engine (it may be what failed). */
+    private void javaLog(String line) {
+        Log.e(TAG, line);
+        if (logFile == null) return;
+        try (FileOutputStream f = new FileOutputStream(logFile, true)) { f.write((line + "\n").getBytes("UTF-8")); } catch (Exception e) { /* no log */ }
+    }
 
     private void askForFiles() {
         try {

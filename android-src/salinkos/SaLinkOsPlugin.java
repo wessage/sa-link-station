@@ -193,6 +193,17 @@ public class SaLinkOsPlugin extends Plugin {
         File os = new File(getContext().getFilesDir(), "os");
         File marker = new File(os, "session.txt");
         JSObject r = new JSObject();
+        File appCrash = new File(getContext().getFilesDir(), "app-crash.txt");
+        if (appCrash.exists()) { // the app itself closed last time
+            try {
+                r.put("crashed", true);
+                r.put("engine", "SA LINK STATION");
+                r.put("title", "The app");
+                r.put("log", new String(readAll(appCrash), "UTF-8"));
+            } catch (Exception e) { /* nothing to show */ }
+            appCrash.delete();
+            if (!marker.exists()) { call.resolve(r); return; }
+        }
         if (marker.exists()) {
             try {
                 String[] lines = new String(readAll(marker), "UTF-8").split("\n");

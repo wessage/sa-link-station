@@ -128,6 +128,8 @@ async function playOs(g, resume) {
     try { bios.push({ path, data: await S.salinkos.b64(f.blob) }); } catch (e) { /* skip unreadable file */ }
   }
   const options = (c.os.options || []).slice();
+  // safe mode (Dolphin): no fast memory tricks and one CPU thread; slower, but avoids the most common crashes
+  if (g.safe && c.os.core === 'dolphin') options.push('dolphin_fastmem=disabled', 'dolphin_fastmem_arena=disabled', 'dolphin_main_cpu_thread=disabled');
   const needed = (c.bios || []).filter((b) => b.req && c.os.bios);
   if (c.os.hle && needed.some((b) => !bios.some((x) => base(x.path) === b.f.toLowerCase()))) {
     options.push(...c.os.hle);
@@ -159,6 +161,8 @@ function crashReport(last) {
   const g = games.find((x) => x.id === last.gameId);
   const btns = [];
   if (g) btns.push({ label: 'Try again', go: true, on: () => play(g.id, false) });
+  const gc = g && consoleById(g.console);
+  if (g && !g.safe && gc && gc.os && gc.os.core === 'dolphin') btns.unshift({ label: 'Try safe mode', go: true, on: async () => { g.safe = true; await DB.put('games', g); toast(`${g.title} starts in safe mode: slower, but steadier`); play(g.id, false); } });
   btns.push({ label: 'Copy details', on: () => { try { navigator.clipboard.writeText(last.log || ''); toast('Copied'); } catch (e) { toast('Couldn’t copy'); } } });
   btns.push({ label: 'Close' });
   info(`${last.engine || 'SA LINK OS'} closed`, `${last.title || 'The game'} stopped without warning and Android closed it. The details below show what the emulator was doing when it stopped.`, btns, last.log || 'Nothing was logged.');
@@ -366,6 +370,14 @@ function gameRow(g, av) {
       await DB.put('games', g);
       toast(sel.value === 'auto' ? `${g.title}: SA LINK OS picks the graphics and lowers them if the game runs slow` : `${g.title} will use ${sel.options[sel.selectedIndex].text} graphics`);
     });
+    info.append(lab);
+  }
+  if (c && osOn(c) && eng === 'os' && c.os.core === 'dolphin') { // safe mode for a game that keeps closing
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Start'), sel);
+    for (const [v, n] of [['', 'Normal'], ['safe', 'Safe mode (slower, if it keeps closing)']]) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = g.safe ? 'safe' : '';
+    sel.addEventListener('change', async () => { g.safe = sel.value === 'safe' || undefined; await DB.put('games', g); toast(g.safe ? `${g.title} starts in safe mode` : `${g.title} starts normally`); });
     info.append(lab);
   }
   if (c && osOn(c) && externalOn(c)) { // GameCube and Wii: SA LINK OS or the Dolphin app
