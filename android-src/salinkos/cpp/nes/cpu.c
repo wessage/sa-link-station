@@ -49,7 +49,10 @@ static uint8_t bus_read(uint16_t a) {
       int i = a & 1;
       if (N.strobe) pads_latch();
       v = (C.bus & 0xe0) | (N.pad_state[i] & 1);
-      if (!N.strobe) N.pad_state[i] = (N.pad_state[i] >> 1) | 0x80000000u;
+      // reads on back-to-back cycles (a DMA repeating the CPU's read) hold the port's /OE line low the
+      // whole time, so the controller only moves on once
+      if (!N.strobe && C.cycle != N.ext.pad_read[i] + 1) N.pad_state[i] = (N.pad_state[i] >> 1) | 0x80000000u;
+      N.ext.pad_read[i] = C.cycle;
     } else v = C.bus;
   } else v = cart_read(a, C.bus);
   C.bus = v;
@@ -75,25 +78,31 @@ uint8_t cpu_peek(uint16_t a) {
 static inline uint8_t cycle_read(uint16_t a) { start_cycle(1); uint8_t v = bus_read(a); end_cycle(1); return v; }
 static inline void cycle_write(uint16_t a, uint8_t v) { start_cycle(0); bus_write(a, v); end_cycle(0); }
 
-// DMA: the CPU stops on its next read, repeating it while the transfer runs
+// DMA: the CPU stops on its next read, repeating it while the transfers run. Cycles alternate between
+// "get" (read) and "put" (write). Sprite DMA reads on gets and writes on puts. A DMC sample fetch needs a
+// halt cycle and a dummy cycle first (sprite DMA cycles count as those), then takes the next get cycle,
+// pausing sprite DMA, which may then need a put to line up again. So a fetch during sprite DMA usually
+// costs 2 cycles, but 1 or 3 when it lands at the very end.
 static void dma(uint16_t a) {
-  if (C.oam_dma) {
-    C.oam_dma = 0;
-    cycle_read(a);                       // halt
-    if (C.cycle & 1) cycle_read(a);      // wait for the right half of the APU cycle
-    uint16_t base = (uint16_t)C.oam_page << 8;
-    for (int i = 0; i < 256; i++) {
-      if (C.dmc_dma) { C.dmc_dma = 0; cycle_read(a); apu_dmc_fill(cycle_read(N.apu.d.cur)); }
-      uint8_t v = cycle_read(base | i);
+  int spr = C.oam_dma, n = 0;              // n: sprite DMA reads + writes done
+  uint16_t base = (uint16_t)C.oam_page << 8;
+  int seen = C.dmc_dma, halt = 0, dummy = C.dmc_dma; // a waiting DMC fetch gets its halt from this one
+  uint8_t v = 0;
+  C.oam_dma = 0;
+  cycle_read(a);                           // halt
+  if (C.dmc_dma && !seen) { seen = 1; dummy = 1; }
+  while (spr || C.dmc_dma) {
+    int get = !(C.cycle & 1), ready = C.dmc_dma && !halt && !dummy;
+    if (halt) halt = 0; else if (dummy) dummy = 0;
+    if (get) {
+      if (ready) { uint8_t b = cycle_read(N.apu.d.cur); C.dmc_dma = 0; seen = 0; apu_dmc_fill(b); }
+      else if (spr) { v = cycle_read(base | (n >> 1)); n++; }
+      else cycle_read(a);                  // the DMC fetch is still on its halt or dummy cycle
+    } else if (spr && (n & 1)) {
       start_cycle(0); ppu_oam_write(v); end_cycle(0);
-    }
-  }
-  if (C.dmc_dma) {
-    C.dmc_dma = 0;
-    cycle_read(a);                       // halt
-    cycle_read(a);                       // dummy
-    if (C.cycle & 1) cycle_read(a);      // alignment
-    apu_dmc_fill(cycle_read(N.apu.d.cur));
+      if (++n == 512) spr = 0;
+    } else cycle_read(a);                  // lining up with a get cycle
+    if (C.dmc_dma && !seen) { seen = 1; halt = dummy = 1; }
   }
 }
 static inline uint8_t rd(uint16_t a) {

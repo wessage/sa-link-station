@@ -3,6 +3,7 @@
 // SA LINK OS NES: the libretro side, so SA LINK OS (or any libretro frontend) can run it.
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 #include "nes.h"
 #include "../libretro_min.h"
 
@@ -193,10 +194,12 @@ EXPORT bool retro_serialize(void *data, size_t size) {
   return true;
 }
 EXPORT bool retro_unserialize(const void *data, size_t size) {
-  if (size < sizeof N) return false;
+  size_t base = offsetof(nes_t, ext); // states saved before N.ext existed stop there
+  if (size < base) return false;
   const nes_t *s = data;
   if (s->magic != STATE_MAGIC || s->version != STATE_VERSION || s->region != N.region) return false;
-  memcpy(&N, data, sizeof N);
+  if (size >= sizeof N) memcpy(&N, data, sizeof N);
+  else { memcpy(&N, data, base); memset(&N.ext, 0, sizeof N.ext); }
   cart_sync();
   return true;
 }

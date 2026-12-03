@@ -456,7 +456,9 @@ static void cpu_40(void) { if (M.irq_on && ++M.irq_counter == 4096) { M.irq_on =
 int board_others(board_t *b) {
   switch (R.mapper) {
     case 11: case 144: case 38: case 70: case 152: case 71: case 77: case 78:
-      if (R.mapper == 77) R.four_screen = 1; /* fall through */ case 79: case 146: case 86: case 87: case 101:
+      if (R.mapper == 77) R.four_screen = 1;
+      /* fall through */
+    case 79: case 146: case 86: case 87: case 101:
     case 89: case 93: case 97: case 113: case 140: case 184: case 232: case 72: case 92:
       b->write = write_simple; b->sync = sync_simple; return 1;
     case 18: b->write = write_18; b->sync = sync_18; b->cpu_clock = cpu_18; return 1;

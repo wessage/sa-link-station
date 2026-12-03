@@ -43,6 +43,7 @@ typedef struct {
                                      // ren: rendering as the chip acts on it, behind $2001 (bit 0: 1 dot, fetches; bit 1: 2 dots, scrolling)
   uint8_t nt, at, plo, phi;          // background fetch latches
   uint16_t bg_lo, bg_hi, at_lo, at_hi;
+  uint8_t ovf_dot, spare[3];          // ovf_dot: dot - 64 at which this line sets sprite overflow (0: it doesn't)
   uint64_t master;                   // master clock the PPU has run to
   uint64_t clock;                    // dots since power on
   uint64_t frame;
@@ -73,7 +74,7 @@ typedef struct {
 } noise_t;
 
 typedef struct {
-  uint8_t irq_on, loop, rate, level, buf, buf_full, sr, bits, silent, pad;
+  uint8_t irq_on, loop, rate, level, buf, buf_full, sr, bits, silent, start_delay;
   uint16_t addr, start, cur, len, left, timer;
 } dmc_t;
 
@@ -136,6 +137,13 @@ typedef struct {
   cart_t cart;
   uint8_t pads[2], strobe, region;   // controller shift registers, strobe, region
   uint32_t pad_state[2];
+  // added after the first version 2 states: older states load with all of this zeroed
+  struct {
+    uint64_t pad_read[2];            // CPU cycle of the last $4016 / $4017 read
+    uint64_t data_read;              // CPU cycle of the last $2007 read that counted
+    uint8_t bus_stamp[8];            // frame (low 8 bits) each bit of the PPU's open-bus value was last driven
+    uint8_t spare[32];
+  } ext;
 } nes_t;
 
 // what isn't saved: the game, pointers into memory, the picture and sound being made

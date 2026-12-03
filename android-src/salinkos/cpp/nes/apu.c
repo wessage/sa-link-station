@@ -112,7 +112,7 @@ void apu_dmc_fill(uint8_t v) {
 static inline void dmc_clock(void) {
   dmc_t *d = &A.d;
   if (d->timer) { d->timer--; return; }
-  d->timer = DMC_RATE[N.region == REGION_PAL][d->rate] - 1;
+  d->timer = DMC_RATE[N.region == REGION_PAL][d->rate] / 2 - 1; // the table is in CPU cycles; this counts APU cycles
   if (!d->silent) {
     if (d->sr & 1) { if (d->level <= 125) d->level += 2; }
     else if (d->level >= 2) d->level -= 2;
@@ -176,7 +176,10 @@ void apu_clock(void) {
     uint16_t fb = (n->sr ^ (n->sr >> (n->mode ? 6 : 1))) & 1;
     n->sr = (n->sr >> 1) | (fb << 14);
   }
-  dmc_clock();
+  // the sample channel runs on APU cycles (every other CPU cycle, the DMA "get" ones), so its refills
+  // always halt the CPU on a "put" cycle; a fetch started from $4015 waits 2 or 3 cycles and halts on a get
+  if (N.cpu.cycle & 1) dmc_clock();
+  if (A.d.start_delay && --A.d.start_delay == 0) dmc_request();
 
   // mix
   int p0 = 0, p1 = 0;
@@ -253,7 +256,7 @@ void apu_write(uint16_t a, uint8_t v) {
       A.dmc_irq = 0;
       N.cpu.irq &= ~IRQ_DMC;
       if (!(v & 16)) A.d.left = 0;
-      else if (!A.d.left) { A.d.cur = A.d.start; A.d.left = A.d.len; dmc_request(); }
+      else if (!A.d.left) { A.d.cur = A.d.start; A.d.left = A.d.len; A.d.start_delay = (N.cpu.cycle & 1) ? 3 : 2; }
       break;
     case 0x4017:
       A.mode5 = v >> 7;

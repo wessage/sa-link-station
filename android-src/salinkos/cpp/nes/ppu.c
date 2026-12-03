@@ -18,6 +18,7 @@ void ppu_power(void) {
   memcpy(P.pal, boot, 32);
 }
 
+static void bus_decay(void);
 static inline void update_nmi(void) { P.nmi_out = (P.status & 0x80) && (P.ctrl & 0x80); }
 static inline int rendering(void) { return P.mask & 0x18; }
 static inline uint8_t pal_index(uint16_t a) { a &= 0x1f; if (a >= 0x10 && !(a & 3)) a -= 0x10; return (uint8_t)a; }
@@ -45,7 +46,6 @@ static void sprite_eval(void) {
   for (int i = 0; i < 64; i++) {
     int row = P.line - P.oam[i * 4];
     if (row < 0 || row >= h) continue;
-    if (n == 8) { P.status |= 0x20; if (limit == 8) break; }
     if (n >= limit) break;
     uint8_t tile = P.oam[i * 4 + 1], at = P.oam[i * 4 + 2];
     if (at & 0x80) row = h - 1 - row;
@@ -58,6 +58,22 @@ static void sprite_eval(void) {
     n++;
   }
   P.spr_count = (uint8_t)n;
+}
+
+// Sprite overflow, worked out at dot 65 the way the chip's search goes: 2 dots per sprite, 8 for each of
+// the first 8 found on the line. After 8 it has a bug: the byte it checks as "Y" moves along by one for
+// every sprite that misses (Y, then tile, then attributes, then X), so the flag is set when one of those
+// bytes happens to fall on the line, and can be missed when 9 real sprites are there.
+static void overflow_find(void) {
+  int h = (P.ctrl & 0x20) ? 16 : 8, found = 0, m = 0, t = 65;
+  P.ovf_dot = 0;
+  for (int n = 0; n < 64 && t < 256; n++) {
+    int row = P.line - P.oam[n * 4 + (found < 8 ? 0 : m)];
+    int in = row >= 0 && row < h;
+    if (found < 8) { if (in) { found++; t += 8; } else t += 2; }
+    else if (in) { P.ovf_dot = (uint8_t)(t + 1 - 64); return; }
+    else { m = (m + 1) & 3; t += 2; }
+  }
 }
 
 static void sprite_fetch(int dot) {
@@ -173,6 +189,10 @@ static void ppu_dot(void) {
     if (P.ren & 1) {
       if (R.chr_phase && (dot == 257 || dot == 321)) R.chr_phase(dot == 257); // MMC5: sprite and background CHR sets
       if ((dot >= 2 && dot <= 257) || (dot >= 321 && dot <= 337)) fetch(dot);
+      if (line >= 0) {
+        if (dot == 65) overflow_find();
+        else if (P.ovf_dot && dot == P.ovf_dot + 64) { P.status |= 0x20; P.ovf_dot = 0; }
+      }
       if (dot == 256) { if (scroll) inc_y(); }
       else if (dot == 257) { if (scroll) P.v = (P.v & ~0x41f) | (P.t & 0x41f); sprite_eval(); }
       if (dot >= 257 && dot <= 320) { P.oam_addr = 0; sprite_fetch(dot); if (dot == 320) sprite_line(); }
@@ -180,6 +200,7 @@ static void ppu_dot(void) {
     } else if (dot == 320) {
       memset(P.line_spr, 0, sizeof P.line_spr);
     }
+    if (dot == 257) P.ovf_dot = 0; // a search cut short by rendering going off doesn't carry over
     if (line >= 0 && dot >= 1 && dot <= 256) pixel(dot - 1);
     if (dot == 337 && R.line_end) R.line_end(line, rendering());
   }
@@ -187,6 +208,7 @@ static void ppu_dot(void) {
     if (line == 240 && R.line_end) R.line_end(240, 0);
     if (line == 240 && R.chr_phase) R.chr_phase(2);
     if (line == 241) {
+      bus_decay();
       if (!P.no_vbl) P.status |= 0x80;
       P.no_vbl = 0;
       P.frame_done = 1;
@@ -205,6 +227,13 @@ void ppu_run_to(uint64_t m) {
 }
 
 // ---------- registers ----------
+// After a $2007 access the address moves on by 1 or 32; while the chip is drawing (pre-render line and
+// visible lines, rendering on) it instead gets the drawing steps: next tile across and next line down.
+static inline void vram_step(void) {
+  if (P.line < 240 && (P.ren & 1)) { inc_x(); inc_y(); }
+  else P.v = (P.v + ((P.ctrl & 4) ? 32 : 1)) & 0x7fff;
+}
+
 static void vram_write(uint16_t a, uint8_t v) {
   a &= 0x3fff;
   if (a < 0x2000) { if (R.chr_writable & (1 << (a >> 10))) R.chr_map[a >> 10][a & 0x3ff] = v; }
@@ -212,11 +241,23 @@ static void vram_write(uint16_t a, uint8_t v) {
   else P.pal[pal_index(a)] = v & 0x3f;
 }
 
+// The chip's data lines keep the last value driven on them for a while ("open bus"): reading a write-only
+// register gives it back, as do the bits a register doesn't drive. A bit not driven high for about
+// 600 ms fades to 0.
+static void bus_drive(uint8_t mask, uint8_t v) {
+  P.bus = (uint8_t)((P.bus & ~mask) | (v & mask));
+  for (int i = 0; i < 8; i++) if (mask & (1 << i)) N.ext.bus_stamp[i] = (uint8_t)P.frame;
+}
+static void bus_decay(void) {
+  for (int i = 0; i < 8; i++) if ((P.bus & (1 << i)) && (uint8_t)(P.frame - N.ext.bus_stamp[i]) > 36) P.bus &= (uint8_t)~(1 << i);
+}
+
 uint8_t ppu_reg_read(uint16_t a) {
-  uint8_t v;
+  uint8_t v, driven = 0xff;
   switch (a & 7) {
     case 2:
-      v = (P.status & 0xe0) | (P.bus & 0x1f);
+      driven = 0xe0;
+      v = P.status & 0xe0;
       P.status &= 0x7f;
       P.w = 0;
       if (P.line == 241 && P.dot == 0) P.no_vbl = 1; // read just before the flag goes up
@@ -227,21 +268,25 @@ uint8_t ppu_reg_read(uint16_t a) {
       if ((P.oam_addr & 3) == 2) v &= 0xe3;
       break;
     case 7: {
+      // a second read on the very next CPU cycle comes too soon for the chip: it gives back the last value
+      // and doesn't move the address on
+      if (N.cpu.cycle == N.ext.data_read + 1) return P.bus;
+      N.ext.data_read = N.cpu.cycle;
       uint16_t addr = P.v & 0x3fff;
       if (addr < 0x3f00) { v = P.buf; P.buf = ppu_mem(addr); }
-      else { v = (P.pal[pal_index(addr)] & ((P.mask & 1) ? 0x30 : 0x3f)) | (P.bus & 0xc0); P.buf = ppu_mem(addr - 0x1000); }
-      P.v = (P.v + ((P.ctrl & 4) ? 32 : 1)) & 0x7fff;
+      else { v = P.pal[pal_index(addr)] & ((P.mask & 1) ? 0x30 : 0x3f); driven = 0x3f; P.buf = ppu_mem(addr - 0x1000); }
+      vram_step();
       if (R.ppu_bus) R.ppu_bus(P.v & 0x3fff);
       break;
     }
     default: return P.bus;
   }
-  P.bus = v;
-  return v;
+  bus_drive(driven, v);
+  return P.bus;
 }
 
 void ppu_reg_write(uint16_t a, uint8_t v) {
-  P.bus = v;
+  bus_drive(0xff, v);
   switch (a & 7) {
     case 0: P.ctrl = v; P.t = (P.t & 0xf3ff) | ((v & 3) << 10); update_nmi(); break;
     case 1: P.mask = v; break;
@@ -259,7 +304,7 @@ void ppu_reg_write(uint16_t a, uint8_t v) {
       break;
     case 7:
       vram_write(P.v, v);
-      P.v = (P.v + ((P.ctrl & 4) ? 32 : 1)) & 0x7fff;
+      vram_step();
       if (R.ppu_bus) R.ppu_bus(P.v & 0x3fff);
       break;
   }
