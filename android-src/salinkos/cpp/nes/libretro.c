@@ -29,7 +29,7 @@ EXPORT void retro_set_environment(retro_environment_t cb) {
   env_cb = cb;
   static const struct retro_variable vars[] = {
     { "salinknes_region", "Region; Auto|NTSC|PAL" },
-    { "salinknes_overscan", "Hide the edges TVs cut off (games update the picture there); On|Off" },
+    { "salinknes_overscan", "Hide the edges TVs cut off (games update the picture there); Top and bottom|All sides|Off" },
     { "salinknes_aspect", "Picture shape; 4:3|Square pixels" },
     { "salinknes_sprite_limit", "8 sprites per line, like the console (some flicker); On|Off" },
     { NULL, NULL },
@@ -57,9 +57,11 @@ EXPORT void retro_get_system_info(struct retro_system_info *info) {
 }
 
 static double fps(void) { return N.region == REGION_PAL ? 50.0069789 : 60.0988139; }
-/* TVs hid about 8 pixels on every side, and games used that: Super Mario Bros. writes the next column of the
- * level at the left edge, Super Mario Bros. 3 has stray colours at the right */
-static int width(void) { return opt_crop ? 240 : 256; }
+/* TVs hid about 8 lines at the top and bottom, where games update the picture (opt_crop 1, the default).
+ * They often hid a little at the sides too, but many games draw their status text right up to the left
+ * edge (Castlevania III's SCORE), so the sides (opt_crop 2: Super Mario Bros. 3's stray colours at the
+ * right) are a choice */
+static int width(void) { return opt_crop == 2 ? 240 : 256; }
 static int height(void) { return opt_crop ? 224 : 240; }
 static float aspect(void) { return opt_square ? (float)width() / height() : 4.0f / 3.0f; }
 
@@ -82,7 +84,7 @@ static void read_options(int first) {
   const char *v;
   int crop = opt_crop, square = opt_square;
   if ((v = var("salinknes_region"))) opt_region = !strcmp(v, "NTSC") ? REGION_NTSC : !strcmp(v, "PAL") ? REGION_PAL : -1;
-  if ((v = var("salinknes_overscan"))) crop = strcmp(v, "Off") != 0;
+  if ((v = var("salinknes_overscan"))) crop = !strcmp(v, "Off") ? 0 : !strcmp(v, "All sides") ? 2 : 1; // "On" from older builds: the default
   if ((v = var("salinknes_aspect"))) square = !strcmp(v, "Square pixels");
   if ((v = var("salinknes_sprite_limit"))) R.sprite_limit = strcmp(v, "Off") != 0;
   else R.sprite_limit = 1;
@@ -182,8 +184,8 @@ EXPORT void retro_run(void) {
   N.ppu.frame_done = 0;
   // a frame: until the picture chip reaches vblank (bounded, in case of a stuck game)
   for (uint64_t start = N.cpu.cycle; !N.ppu.frame_done && N.cpu.cycle - start < 60000;) cpu_step();
-  int edge = opt_crop ? 8 : 0;
-  video_cb(R.fb + edge * 256 + edge, width(), height(), 256 * sizeof(uint16_t));
+  int top = opt_crop ? 8 : 0, left = opt_crop == 2 ? 8 : 0;
+  video_cb(R.fb + top * 256 + left, width(), height(), 256 * sizeof(uint16_t));
   if (R.audio_n) { audio_batch_cb(R.audio, R.audio_n); R.audio_n = 0; }
 }
 
