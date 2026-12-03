@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Draws the SA LINK STATION icon (teal tile, graphite controller, three buttons) as PNGs with no dependencies.
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');

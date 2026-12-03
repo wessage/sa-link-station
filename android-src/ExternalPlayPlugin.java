@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 package com.wessage.salinkstation;
 
 import android.app.Activity;

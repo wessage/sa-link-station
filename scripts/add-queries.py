@@ -1,3 +1,4 @@
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # Adds a <queries> block to the Android manifest so SA LINK STATION can find and open emulator apps
 # that it hands games to (see android-src/ExternalPlayPlugin.java and "external" in www/js/consoles.js).
 import re, sys

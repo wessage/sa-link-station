@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — player: runs a game with EmulatorJS cores (app builds) or the built-in Genesis engine.
 // Also: touch controller + layout editor (#edit-<console> opens the editor without a game), autosave on exit,
 // play-time tracking for Continue playing, physical controller mapping and plugin events.

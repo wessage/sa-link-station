@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // NOVA 16 — YM2612 FM synthesis + SN76489 PSG
 (function (G) {
 'use strict';

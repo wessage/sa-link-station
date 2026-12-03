@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — console catalogue: emulator core, file types, touch layout, system files
 // Button numbers are RetroPad ids used by EmulatorJS:
 // 0 B, 1 Y, 2 Select, 3 Start, 4-7 Up/Down/Left/Right, 8 A, 9 X, 10 L, 11 R, 12 L2, 13 R2, 14 L3, 15 R3,

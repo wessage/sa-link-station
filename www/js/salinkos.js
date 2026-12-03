@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK OS — the emulation engine built into the SA LINK STATION app for Android (android-src/salinkos).
 // Consoles name their SA LINK OS emulator with `os: { core }` in consoles.js; this file says which of those
 // emulators this copy of the app carries and starts games on them.

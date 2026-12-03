@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Gradle init script for CI (copied to ~/.gradle/init.d/). Maven Central often turns GitHub's build
 // machines away with "429 Too Many Requests", so Google's copy of Maven Central is asked first and
 // Maven Central itself only for anything the copy doesn't have.

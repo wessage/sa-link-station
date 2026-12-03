@@ -1,3 +1,4 @@
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # Wires SA LINK OS into the Android project (see scripts/setup-salinkos.sh):
 #   app/build.gradle  builds android-src/salinkos/cpp with CMake, for 64-bit and 32-bit ARM and x86_64
 #                     (the emulator cores are 64-bit ARM only; other phones get the app without them),

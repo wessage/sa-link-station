@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — physical gamepad mapping (USB / Bluetooth, standard layout)
 // The mapping is RetroPad id -> gamepad button index. It is handed to EmulatorJS as its controls,
 // and the built-in Genesis engine reads it directly, so one remap works everywhere.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION service worker
 //
 // Two modes, chosen by the page when it registers this file (sw.js?mode=...):

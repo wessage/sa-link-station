@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 /*
  * SA LINK OS — the native emulation engine inside SA LINK STATION for Android.
  *

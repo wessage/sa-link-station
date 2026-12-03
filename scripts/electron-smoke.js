@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // CI check for the Windows app: launches Electron, opens the shelf and the Starlight demo, saves screenshots to ci-win/
 const { _electron: electron } = require('playwright');
 const fs = require('fs'), path = require('path');

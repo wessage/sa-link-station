@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // CI smoke test: serves www, plays the built-in Starlight demo through EmulatorJS, takes screenshots into ci/
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');

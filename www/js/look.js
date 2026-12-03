@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — background and theme. Loaded on every page before the page script.
 // Settings live in localStorage ('look'); an uploaded wallpaper lives in IndexedDB (files store, key 'look/wallpaper').
 (function (G) {

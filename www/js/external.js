@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — plays games in emulator apps installed on the phone (Android app only).
 // Switch games open in Citron and GameCube and Wii games in Dolphin. The game file stays in the phone's
 // storage; SA LINK STATION keeps a link to it and passes that link to the emulator with read access.

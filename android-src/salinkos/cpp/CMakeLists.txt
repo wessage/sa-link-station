@@ -1,3 +1,4 @@
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # SA LINK OS native engine (see salinkos.c). Built by the Android app's Gradle build.
 cmake_minimum_required(VERSION 3.18)
 project(salinkos C)

@@ -57,6 +57,8 @@ USB and Bluetooth controllers are detected automatically (the touch buttons hide
 - SA LINK OS (`android-src/salinkos`) is a small [libretro](https://www.libretro.com/) frontend written for this app: it loads an emulator core, draws with OpenGL ES, plays sound through AudioTrack and takes input from the touch controller (`www/os.html`) and physical controllers. Games run in a process of their own, and the screen runs at the game's own 60 frames a second while one plays instead of 120 or 144 Hz, which keeps phones and tablets cooler (the web emulators do the same). `scripts/setup-salinkos.sh` downloads the prebuilt Dolphin, PPSSPP and Flycast cores (open source, GPL) for 64-bit ARM, with their system files, from the libretro buildbot during the build. The `ci-android` branch has the Android build report.
 - The `ci-status` branch holds screenshots from the latest automated test.
 
-## License notes
+## Copyright, trademarks and license
 
-This app is GPL-3.0 because it bundles EmulatorJS. Several emulator cores (for example Snes9x, Genesis Plus GX and FinalBurn Neo) only allow **non-commercial** use, so SA LINK STATION must stay free.
+Copyright © 2026 wessage. **SA LINK STATION™**, **SA LINK OS** and the logo are trademarks of wessage; copies or changed versions may not use them. See [NOTICE.md](NOTICE.md) for the full terms and every open-source part the builds include.
+
+The apps are GPL-3.0 because they bundle GPL emulators (EmulatorJS, Dolphin, PPSSPP, Flycast). Several emulator cores (for example Snes9x, Genesis Plus GX and FinalBurn Neo) only allow **non-commercial** use, so SA LINK STATION must stay free.

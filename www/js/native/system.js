@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // NOVA 16 — system bus, cartridge, controllers, timing and save states
 (function (G) {
 'use strict';

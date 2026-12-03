@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Local UI check (not used by the build): screenshots of home + player at phone and desktop sizes
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8765/';

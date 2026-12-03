@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION for Windows: serves the app from app:// with cross-origin isolation so threaded cores (PSP, 3DS) can run
 const { app, BrowserWindow, protocol, net, shell } = require('electron');
 const path = require('path');

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # Downloads free-to-share homebrew games (open licenses, see scripts/free-games.json) into www/free.
 # A game that can't be downloaded is skipped; only games that arrive go into the catalog.
 set -uo pipefail

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — opens zip, 7z and rar archives (used for BIOS, firmware and key files)
 // Zips are read directly; 7z and rar use the extractors that ship with EmulatorJS (www/ejs/compression),
 // started the same way EmulatorJS starts them.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # Downloads EmulatorJS (GPL-3.0, https://github.com/EmulatorJS/EmulatorJS) and the emulator cores
 # SA LINK STATION uses into www/ejs. Runs on the GitHub build machines; nothing here is committed.
 set -uo pipefail

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — storage: games, system files (BIOS/firmware), save states, settings
 (function (G) {
 'use strict';

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — touch controller
 // Layout model: every control is an item placed by its centre as a fraction of the controller area,
 // so layouts survive resizes. Items: { k: key, t: 'dpad'|'stick'|'btn', role: 'face'|'shoulder'|'center',

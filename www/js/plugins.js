@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — interface plugins
 // Built-in plugins are part of the app. Plugins people load are either JSON (declarative: colours, banner,
 // sounds, FPS meter) or JavaScript. JavaScript plugins run inside a sandboxed iframe with no access to the

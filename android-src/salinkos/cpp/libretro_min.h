@@ -1,5 +1,6 @@
 /* The parts of the libretro API (https://github.com/libretro/RetroArch/blob/master/libretro-common/include/libretro.h,
- * MIT licence) that the SA LINK OS frontend uses. Values and struct layouts match libretro.h exactly. */
+ * MIT licence) that the SA LINK OS frontend uses. Values and struct layouts match libretro.h exactly.
+ * Selection and arrangement copyright (c) 2026 wessage, part of SA LINK STATION(TM); see NOTICE.md. */
 #ifndef SALINKOS_LIBRETRO_MIN_H
 #define SALINKOS_LIBRETRO_MIN_H
 #include <stdbool.h>

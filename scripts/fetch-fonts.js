@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Copies the app's two fonts (Bungee and Chakra Petch, both SIL Open Font License) into www/fonts
 // and writes www/css/fonts.css to use them, so the app looks the same without internet.
 // If anything fails, the online fonts.css stays in place and the build carries on.

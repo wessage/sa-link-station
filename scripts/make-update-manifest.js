@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Writes www/app-update.json: every file of this build with a short hash, plus the emulator files.
 // The Android app compares it with the copy built into it to download only what changed (www/js/offline.js),
 // and browsers use it to save everything for offline play.

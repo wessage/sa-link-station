@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — home page
 // Sections: global search, continue playing, free games, console shelf, console page (games + setup),
 // console manager, style and plugins, controls (touch defaults + physical controller mapping).

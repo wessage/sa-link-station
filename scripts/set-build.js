@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // Writes www/js/build-info.js for the platform being built (web, android or windows)
 const fs = require('fs'), path = require('path');
 const platform = process.argv[2] || 'web';

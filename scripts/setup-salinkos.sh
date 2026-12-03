@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 # Adds SA LINK OS, the built-in emulation engine, to the Android project made by `npx cap add android`.
 #   - the engine (android-src/salinkos: C frontend + Java activity and plugin)
 #   - prebuilt libretro emulator cores for 64-bit ARM phones, downloaded from the libretro buildbot

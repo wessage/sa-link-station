@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK STATION — offline play and updates (home page)
 //
 // Android app: everything is built in, so it always plays offline. When online it checks GitHub for a newer

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // NOVA 16 — Motorola 68000 interpreter
 (function (G) {
 'use strict';

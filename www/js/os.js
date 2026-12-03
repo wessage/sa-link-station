@@ -1,3 +1,4 @@
+// Copyright (c) 2026 wessage. Part of SA LINK STATION(TM). See NOTICE.md for the license and trademarks.
 // SA LINK OS — the page laid over a game playing on the built-in emulation engine (Android app).
 // The game itself is drawn underneath by android-src/salinkos/SaLinkOsActivity.java; this page is the
 // touch controller, the menu and the messages. `SaLinkOs` is the activity's bridge.
