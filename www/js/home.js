@@ -373,6 +373,7 @@ function select(id, open) {
   if (!av.ok) notes.push(av.long + (c.soon ? '.' : '. You can add games now and they’ll be ready there.'));
   if (av.external) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and ${c.external.app} opens them.`);
   if (av.os && fromStorage(c)) notes.push(`${av.long}. Add games from your phone’s storage; they stay where they are and play from there.${externalOn(c) ? ` To open a game in ${c.external.app} instead, change its Emulator.` : ''}`);
+  else if (av.os && c.os && c.os.own) notes.push(`${av.long}. It's SA LINK STATION's own emulator, written from scratch for this app.`);
   else if (av.os) notes.push(`${av.long}, natively: smoother and cooler than the web emulators.${webOn(c) ? ' To play a game on a web emulator instead, change its Emulator.' : ''}`);
   if (c.note && !av.os) notes.push(c.note + '.');
   $('#dWarn').hidden = !notes.length; $('#dWarn').textContent = notes.join(' ');
@@ -456,6 +457,11 @@ function gameRow(g, av) {
       toast(`${g.title} will play on ${sel.options[sel.selectedIndex].text}`);
       renderGames();
     });
+    info.append(lab);
+  } else if (c && c.os && c.os.own && osOn(c)) { // our own emulator: nothing to pick, just say which one plays it
+    const core = S.salinkos.coreFor(c, g), alt = c.os.alt;
+    const lab = el('label', 'coresel');
+    lab.append(el('span', null, 'Emulator'), el('span', 'coreval', alt && core === alt.core ? `${osName(c)} (${alt.name} backup)` : osName(c)));
     info.append(lab);
   } else if (c && c.cores) { // arcade: pick which emulator runs this game
     const lab = el('label', 'coresel'), sel = el('select');
