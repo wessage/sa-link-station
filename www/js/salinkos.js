@@ -121,7 +121,8 @@ S.salinkos = {
    * one isn't in this copy of the app. */
   coreFor(c, g) {
     const alt = c.os.alt;
-    if (g && g.osCore && hasCore(g.osCore)) return g.osCore;
+    // a game sent to the backup core by an older version of our own core tries ours again
+    if (g && g.osCore && hasCore(g.osCore) && !(c.os.own && alt && g.osCore === alt.core && (g.osCoreGen || 0) < (c.os.gen || 0))) return g.osCore;
     const ext = ((g && g.name) || '').toLowerCase().split('.').pop();
     if (alt && alt.ext && alt.ext.includes(ext) && hasCore(alt.core)) return alt.core;
     if (hasCore(c.os.core) || !alt) return c.os.core;

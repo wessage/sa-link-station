@@ -39,7 +39,7 @@ typedef struct {
   int16_t line;                      // -1 (pre-render) .. 239 visible, 240.. vblank
   uint16_t dot;                      // last dot done, 0..340
   uint8_t odd, nmi_out, frame_done, spr_count;
-  uint8_t no_vbl, skip, pad[2];            // $2002 read just before vblank: no flag (and no NMI) this frame
+  uint8_t no_vbl, skip, exb, pad;    // no_vbl: $2002 read just before vblank; exb: MMC5 extended attribute of the tile being fetched
   uint8_t nt, at, plo, phi;          // background fetch latches
   uint16_t bg_lo, bg_hi, at_lo, at_hi;
   uint64_t master;                   // master clock the PPU has run to
@@ -95,23 +95,35 @@ typedef struct {
 } vrc6_t;
 
 typedef struct {
-  uint8_t r[32];                     // the board's registers (their meaning depends on the board)
-  uint8_t latch[2], shift, count, sel, ram_on, ram_ro, pad;
+  uint8_t r[64];                     // the board's registers (their meaning depends on the board)
+  uint8_t latch[2], shift, count, sel, ram_on, ram_ro, a12;
   int32_t irq_counter, irq_latch, irq_prescaler;
   uint8_t irq_on, irq_reload, irq_mode, irq_after_ack;
-  uint8_t a12, pad2[3];
+  uint8_t in_frame, pending, toggle, last_set;
   uint64_t a12_low_at, last_write;
   vrc6_t vrc6;
+  uint8_t ext[256];                  // board memory: Namco 163 sound RAM, sound chip registers, EEPROM state
+  int32_t snd[32];                   // board sound state (timers, phases, outputs)
 } mapper_t;
 
+// banks: 8 KB PRG and 1 KB CHR units; flags say where a bank comes from
+#define BANK_RAM 0x10000     // PRG / CHR: from RAM rather than ROM
+#define BANK_CIRAM 0x20000   // CHR: one of the console's nametable pages
+#define NT_CHR 0x10000       // nametable: a 1 KB page of CHR ROM
+#define NT_EXRAM 0x20000     // nametable: the board's extra RAM (MMC5)
+#define NT_FILL 0x40000      // nametable: MMC5 fill mode
+
 typedef struct {
-  int32_t prg[4];                    // 8 KB PRG bank at $8000, $A000, $C000, $E000
-  int32_t prg6;                      // 8 KB at $6000: PRG RAM bank (or ROM bank when prg6_rom)
-  int32_t chr[8];                    // 1 KB CHR banks
-  uint8_t nt[4];                     // which 1 KB of nametable memory each quarter shows
-  uint8_t prg6_rom, chr_ram, mirror, pad;
-  uint8_t prg_ram[0x8000];
+  int32_t prg[4];                    // 8 KB at $8000, $A000, $C000, $E000
+  int32_t prg6;                      // 8 KB at $6000 (PRG RAM unless prg6_rom)
+  int32_t chr[8];                    // 1 KB CHR banks (backgrounds, and everything on most boards)
+  int32_t chr_spr[8];                // MMC5: the sprite set
+  int32_t nt[4];                     // what each 1 KB nametable quarter shows
+  uint8_t prg6_rom, prg_ram_slots, chr_split, mirror; // prg_ram_slots: bit n = slot n is writable RAM
+  uint8_t prg_ram[0x10000];
   uint8_t chr_ram_data[0x8000];
+  uint8_t exram[0x400];
+  uint8_t fill[0x400];
 } cart_t;
 
 typedef struct {
@@ -129,13 +141,18 @@ typedef struct {
 typedef struct {
   const uint8_t *prg; uint32_t prg_size;
   const uint8_t *chr_rom; uint32_t chr_size;     // chr_rom NULL: CHR RAM
-  uint32_t prg_ram_size, chr_ram_size;
+  uint32_t prg_ram_size, chr_ram_size, save_size; // save_size: battery memory when not the PRG RAM (EEPROMs)
   int mapper, submapper, battery, four_screen, vertical, nes2;
   uint8_t *prg_map[4];
   uint8_t *prg6_map;
-  uint8_t *chr_map[8];
-  uint8_t chr_writable;
+  uint8_t *chr_map[8];                           // what the picture chip sees now
+  uint8_t *chr_bg[8], *chr_spr[8];               // MMC5: background and sprite sets
+  uint8_t chr_writable, nt_writable, prg_writable;
   uint8_t *nt_map[4];
+  uint8_t *exattr;                               // MMC5 extended attributes: ExRAM, when on
+  uint32_t ex_upper;                             // MMC5: upper CHR bank bits for them
+  void (*chr_phase)(int phase);                  // MMC5: 0 backgrounds, 1 sprites, 2 CPU access
+  void (*line_end)(int line, int rendering);     // dot 337 of each line before 240 (MMC5 scanline IRQ)
   // mapper hooks
   void (*write)(uint16_t a, uint8_t v);          // $4020-$FFFF
   int (*read)(uint16_t a, uint8_t *v);           // $4020-$7FFF: 1 when the board answers

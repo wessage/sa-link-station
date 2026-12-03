@@ -169,7 +169,8 @@ const OS_CORES = { nes: 'salinknes', snes: 'snes9x', n64: 'mupen64plus_next', gb
   atari7800: 'prosystem', atari5200: 'a5200', coleco: 'gearcoleco' };
 for (const c of CONSOLES) if (OS_CORES[c.id] && !c.os) c.os = { core: OS_CORES[c.id], copy: true };
 // NES plays on SA LINK OS NES, our own core; FCEUmm stays as the backup (and for Famicom Disk System and UNIF files)
-CONSOLES.find((c) => c.id === 'nes').os.alt = { core: 'fceumm', name: 'FCEUmm', ext: ['fds', 'unf', 'unif'] };
+// own: our core, so there's no emulator to pick; gen goes up when it learns to play more games
+Object.assign(CONSOLES.find((c) => c.id === 'nes').os, { own: true, gen: 2, alt: { core: 'fceumm', name: 'FCEUmm', ext: ['fds', 'unf', 'unif'] } });
 const ALL = [...CONSOLES, ...EXTRA];
 for (const c of ALL) for (const f of c.bios || []) f.type = f.type || 'BIOS';
 const byId = {}; for (const c of ALL) byId[c.id] = c;

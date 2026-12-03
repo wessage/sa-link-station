@@ -9,7 +9,7 @@
 #define EXPORT __attribute__((visibility("default")))
 #define RETRO_MEMORY_SYSTEM_RAM 2
 #define STATE_MAGIC 0x53454e53u /* "SNES" backwards: SA LINK NES State */
-#define STATE_VERSION 1
+#define STATE_VERSION 2
 
 static retro_environment_t env_cb;
 static retro_video_refresh_t video_cb;
@@ -210,7 +210,7 @@ EXPORT void *retro_get_memory_data(unsigned id) {
   return NULL;
 }
 EXPORT size_t retro_get_memory_size(unsigned id) {
-  if (id == RETRO_MEMORY_SAVE_RAM) return R.battery ? R.prg_ram_size : 0;
+  if (id == RETRO_MEMORY_SAVE_RAM) return R.battery ? (R.save_size ? R.save_size : R.prg_ram_size) : 0;
   if (id == RETRO_MEMORY_SYSTEM_RAM) return sizeof N.cpu.ram;
   return 0;
 }

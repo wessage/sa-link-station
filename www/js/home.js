@@ -29,7 +29,7 @@ const webOn = (c) => !!(c && BUILD.ejs && !c.soon && !(c.threads && !isolated));
 const engineOf = (g) => {
   const c = consoleById(g.console);
   if (g.engine === 'external' && externalOn(c)) return 'external';
-  if (g.engine === 'web' && webOn(c)) return 'web';
+  if (g.engine === 'web' && webOn(c) && !(c.os && c.os.own && osOn(c))) return 'web';
   if (osOn(c)) return 'os';
   return externalOn(c) ? 'external' : 'web';
 };
@@ -240,7 +240,7 @@ async function playOs(g, resume) {
   const alt = c.os.alt;
   if (r.error && alt && core !== alt.core && /mapper|can.t open \./i.test(r.error) && S.salinkos.hasCore(alt.core)) {
     info(`Play ${g.title} with ${alt.name}?`, `${r.error.replace(/ Set Emulator to .*$/, '')} ${alt.name} can play it, and ${g.title} will keep using it.`,
-      [{ label: `Play with ${alt.name}`, go: true, on: async () => { g.osCore = alt.core; if (games.includes(g)) await DB.put('games', g); play(g.id, false); } }, { label: 'Not now' }]);
+      [{ label: `Play with ${alt.name}`, go: true, on: async () => { g.osCore = alt.core; g.osCoreGen = c.os.gen; if (games.includes(g)) await DB.put('games', g); play(g.id, false); } }, { label: 'Not now' }]);
     return;
   }
   if (!r.done) { const last = await S.salinkos.lastSession(); if (last && last.crashed) crashReport(last); }
@@ -439,7 +439,7 @@ function gameRow(g, av) {
   if (g.freeId) t.append(el('span', 'tag free', 'Free'));
   info.append(t, el('div', 'm', meta.join(', ')));
   const c = consoleById(g.console);
-  if (c && osOn(c) && webOn(c)) { // SA LINK OS or one of the web emulators
+  if (c && osOn(c) && webOn(c) && !c.os.own) { // SA LINK OS or one of the web emulators
     const lab = el('label', 'coresel'), sel = el('select');
     lab.append(el('span', null, 'Emulator'), sel);
     const alt = c.os.alt && S.salinkos.hasCore(c.os.alt.core) ? c.os.alt : null;

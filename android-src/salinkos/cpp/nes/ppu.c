@@ -107,20 +107,29 @@ static inline void load_shifters(void) {
   P.at_hi = (P.at_hi & 0xff00) | ((P.at & 2) ? 0xff : 0);
 }
 
+// MMC5 extended attributes: each tile's ExRAM byte picks its own 4 KB of CHR and its palette
+static inline uint8_t ex_pattern(int hi) {
+  const uint8_t *chr = R.chr_rom ? R.chr_rom : N.cart.chr_ram_data;
+  uint32_t size = R.chr_rom ? R.chr_size : R.chr_ram_size;
+  uint32_t bank = (P.exb & 0x3f) | (R.ex_upper << 6);
+  return size ? chr[(bank * 4096 + P.nt * 16 + ((P.v >> 12) & 7) + (hi ? 8 : 0)) % size] : 0;
+}
+
 static inline void fetch(int dot) {
   P.bg_lo <<= 1; P.bg_hi <<= 1; P.at_lo <<= 1; P.at_hi <<= 1;
   switch ((dot - 1) & 7) {
     case 0:
       load_shifters();
       P.nt = ppu_mem(0x2000 | (P.v & 0x0fff));
+      if (R.exattr) P.exb = R.exattr[P.v & 0x3ff];
       break;
     case 2: {
       uint8_t a = ppu_mem(0x23c0 | (P.v & 0x0c00) | ((P.v >> 4) & 0x38) | ((P.v >> 2) & 0x07));
-      P.at = (a >> (((P.v >> 4) & 4) | (P.v & 2))) & 3;
+      P.at = R.exattr ? P.exb >> 6 : (a >> (((P.v >> 4) & 4) | (P.v & 2))) & 3;
       break;
     }
-    case 4: P.plo = ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7)); break;
-    case 6: P.phi = ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7) | 8); break;
+    case 4: P.plo = R.exattr ? ex_pattern(0) : ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7)); break;
+    case 6: P.phi = R.exattr ? ex_pattern(1) : ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7) | 8); break;
     case 7: inc_x(); break;
   }
 }
@@ -159,7 +168,8 @@ static void ppu_dot(void) {
   int dot = P.dot, line = P.line;
   if (line < 240) {
     if (rendering()) {
-      if ((dot >= 2 && dot <= 257) || (dot >= 322 && dot <= 337)) fetch(dot);
+      if (R.chr_phase && (dot == 257 || dot == 321)) R.chr_phase(dot == 257); // MMC5: sprite and background CHR sets
+      if ((dot >= 2 && dot <= 257) || (dot >= 321 && dot <= 337)) fetch(dot);
       if (dot == 256) inc_y();
       else if (dot == 257) { P.v = (P.v & ~0x41f) | (P.t & 0x41f); sprite_eval(); }
       if (dot >= 257 && dot <= 320) { P.oam_addr = 0; sprite_fetch(dot); if (dot == 320) sprite_line(); }
@@ -168,8 +178,11 @@ static void ppu_dot(void) {
       memset(P.line_spr, 0, sizeof P.line_spr);
     }
     if (line >= 0 && dot >= 1 && dot <= 256) pixel(dot - 1);
+    if (dot == 337 && R.line_end) R.line_end(line, rendering());
   }
   if (dot == 1) {
+    if (line == 240 && R.line_end) R.line_end(240, 0);
+    if (line == 240 && R.chr_phase) R.chr_phase(2);
     if (line == 241) {
       if (!P.no_vbl) P.status |= 0x80;
       P.no_vbl = 0;
@@ -191,7 +204,7 @@ void ppu_run_to(uint64_t m) {
 static void vram_write(uint16_t a, uint8_t v) {
   a &= 0x3fff;
   if (a < 0x2000) { if (R.chr_writable & (1 << (a >> 10))) R.chr_map[a >> 10][a & 0x3ff] = v; }
-  else if (a < 0x3f00) R.nt_map[(a >> 10) & 3][a & 0x3ff] = v;
+  else if (a < 0x3f00) { if (R.nt_writable & (1 << ((a >> 10) & 3))) R.nt_map[(a >> 10) & 3][a & 0x3ff] = v; }
   else P.pal[pal_index(a)] = v & 0x3f;
 }
 
