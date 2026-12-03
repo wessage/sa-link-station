@@ -16,6 +16,8 @@ S.toast = toast; // plugins use this too
 const badge = (c) => { const b = el('span', 'cbadge', c ? c.short : '?'); if (c) b.style.setProperty('--c', c.color); return b; };
 
 // ---------- which consoles can run here ----------
+// emulators that can draw with Vulkan instead of OpenGL (chosen per game under Renderer)
+const VK_CORES = ['dolphin', 'ppsspp']; // Flycast hands over pictures SA LINK OS can't copy yet
 const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 const externalOn = (c) => !!(c && c.external && S.external && S.external.native);
 // SA LINK OS: the emulation engine built into the Android app (js/salinkos.js)
@@ -212,10 +214,11 @@ async function playOs(g, resume) {
   // packed games (.zip, .7z, .rar) are unpacked by SA LINK OS before the emulator opens them
   const packedGame = /\.(zip|7z|rar)$/i.test(target.path || g.name || '');
   const unzip = S.salinkos.can('unpack') ? packedGame : !!target.uri && /\.zip$/i.test(g.name || '');
+  const vulkan = g.api === 'vulkan' && VK_CORES.includes(core) && S.salinkos.can('vulkan');
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ ...target, unzip, exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core, engine: name, resume: !!resume, options, bios: inline, prefs: JSON.stringify(prefs), graphics });
+    r = await S.salinkos.play({ ...target, unzip, exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core, vulkan, engine: name, resume: !!resume, options, bios: inline, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;
@@ -227,6 +230,12 @@ async function playOs(g, resume) {
   if (r.thumb && String(r.thumb).startsWith('data:image/')) { try { await DB.put('saves', r.thumb, g.id + ':thumb'); } catch (e) { /* no picture */ } }
   if (r.graphics && r.graphics !== graphics && games.includes(g)) { g.graphics = r.graphics === 'auto' ? undefined : r.graphics; await DB.put('games', g); } // changed in the game's menu
   refreshAll();
+  // Vulkan didn't work for this game: back to OpenGL in one tap
+  if (r.error && vulkan) {
+    info(`${g.title} didn’t start`, `${r.error} It’s set to draw with Vulkan; OpenGL works on every phone, so try that.`,
+      [{ label: 'Try with OpenGL', go: true, on: async () => { g.api = undefined; if (games.includes(g)) await DB.put('games', g); play(g.id, false); } }, { label: 'Not now' }]);
+    return;
+  }
   // a game the console's own core can't play yet: offer the backup core, and keep it for this game
   const alt = c.os.alt;
   if (r.error && alt && core !== alt.core && /mapper|can.t open \./i.test(r.error) && S.salinkos.hasCore(alt.core)) {
@@ -243,6 +252,7 @@ function crashReport(last) {
   if (g) btns.push({ label: 'Try again', go: true, on: () => play(g.id, false) });
   const gc = g && consoleById(g.console);
   if (g && !g.safe && gc && gc.os && gc.os.core === 'dolphin') btns.unshift({ label: 'Try safe mode', go: true, on: async () => { g.safe = true; await DB.put('games', g); toast(`${g.title} starts in safe mode: slower, but steadier`); play(g.id, false); } });
+  if (g && g.api === 'vulkan') btns.unshift({ label: 'Switch to OpenGL', go: true, on: async () => { g.api = undefined; await DB.put('games', g); toast(`${g.title} draws with OpenGL again`); play(g.id, false); } });
   btns.push({ label: 'Copy details', on: () => { try { navigator.clipboard.writeText(last.log || ''); toast('Copied'); } catch (e) { toast('Couldn’t copy'); } } });
   btns.push({ label: 'Close' });
   info(`${last.engine || 'SA LINK OS'} closed`, `${last.title || 'The game'} stopped without warning and Android closed it. The details below show what the emulator was doing when it stopped.`, btns, last.log || 'Nothing was logged.');
@@ -468,6 +478,18 @@ function gameRow(g, av) {
       g.graphics = sel.value === 'auto' ? undefined : sel.value;
       await DB.put('games', g);
       toast(sel.value === 'auto' ? `${g.title}: SA LINK OS picks the graphics and lowers them if the game runs slow` : `${g.title} will use ${sel.options[sel.selectedIndex].text} graphics`);
+    });
+    info.append(lab);
+  }
+  if (c && osOn(c) && eng === 'os' && VK_CORES.includes(S.salinkos.coreFor(c, g)) && S.salinkos.can('vulkan')) { // OpenGL or Vulkan
+    const lab = el('label', 'coresel'), sel = el('select');
+    lab.append(el('span', null, 'Renderer'), sel);
+    for (const [v, n] of [['', 'OpenGL (default)'], ['vulkan', 'Vulkan']]) { const o = el('option', null, n); o.value = v; sel.append(o); }
+    sel.value = g.api === 'vulkan' ? 'vulkan' : '';
+    sel.addEventListener('change', async () => {
+      g.api = sel.value || undefined;
+      await DB.put('games', g);
+      toast(g.api ? `${g.title} draws with Vulkan. If it won't start, set Renderer back to OpenGL` : `${g.title} draws with OpenGL`);
     });
     info.append(lab);
   }

@@ -128,7 +128,8 @@ S.salinkos = {
     return alt.core;
   },
   name: (c) => 'SA LINK OS ' + c.name,
-  /** Can this copy of the app do it? 'unpack': .zip/.7z/.rar games; 'systemFiles': BIOS sent with putSystem */
+  /** Can this copy of the app do it? 'unpack': .zip/.7z/.rar games; 'systemFiles': BIOS sent with putSystem;
+   * 'vulkan': emulators may draw with Vulkan on this phone */
   can: (what) => !!(have && have[what]),
   b64,
   putSystem,

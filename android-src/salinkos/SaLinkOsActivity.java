@@ -88,6 +88,8 @@ public class SaLinkOsActivity extends Activity {
     private String consoleId, title, gameId, engine, coreLib, uriText, fileName, prefsJson, sramPath;
     private String[] sysZips, defaultOptions;
     private boolean resume;
+    private boolean vulkan;                       // the player set this game to draw with Vulkan
+    private android.media.ImageReader vkWindow;   // the window Vulkan checks the screen with (never shown)
     private SharedPreferences optStore;
 
     private volatile boolean loaded, failed, exiting, finished, pageReady;
@@ -124,6 +126,7 @@ public class SaLinkOsActivity extends Activity {
         sysZips = it.getStringArrayExtra("sys");
         defaultOptions = it.getStringArrayExtra("options");
         resume = it.getBooleanExtra("resume", false);
+        vulkan = it.getBooleanExtra("vulkan", false);
         optStore = getSharedPreferences("salinkos-options-" + consoleId, MODE_PRIVATE);
         learned = getSharedPreferences("salinkos-graphics", MODE_PRIVATE);
         String gm = it.getStringExtra("graphics");
@@ -596,6 +599,12 @@ public class SaLinkOsActivity extends Activity {
             try { gpu = String.valueOf(GLES30.glGetString(GLES30.GL_RENDERER)) + " / " + GLES30.glGetString(GLES30.GL_VERSION); } catch (Exception e) { gpu = ""; }
             graphicsLevel = startLevel();
             note("gpu: " + gpu + ", graphics " + graphicsMode + " -> level " + graphicsLevel);
+            if (vulkan) {
+                try {
+                    vkWindow = android.media.ImageReader.newInstance(1280, 720, android.graphics.PixelFormat.RGBA_8888, 3);
+                    if (!SaLinkOsNative.nativeVulkan(vkWindow.getSurface())) note("Vulkan isn't usable here: OpenGL instead");
+                } catch (Throwable t) { note("Vulkan window: " + t + ": OpenGL instead"); }
+            }
             String err;
             try {
                 err = SaLinkOsNative.nativeLoad(coreLib, gamePath, sysDir.getPath(), saveDir.getPath(), sramPath, options(), graphicsLevel);
@@ -605,6 +614,7 @@ public class SaLinkOsActivity extends Activity {
             }
             if (err != null) { fail(err); return; }
             loaded = true;
+            if (vulkan) { String vg = SaLinkOsNative.nativeVulkanGpu(); note(vg.isEmpty() ? "renderer: OpenGL (this emulator chose it)" : "renderer: Vulkan, " + vg); }
             double fps = SaLinkOsNative.nativeFps();
             note("frame rate " + fps);
             if (fps > 20 && fps < 200) {

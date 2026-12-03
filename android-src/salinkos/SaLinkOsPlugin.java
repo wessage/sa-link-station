@@ -51,6 +51,10 @@ public class SaLinkOsPlugin extends Plugin {
         r.put("cores", cores);
         r.put("unpack", true);      // the game screen unpacks .zip, .7z and .rar games itself
         r.put("systemFiles", true); // system files go in with systemNeeds/systemChunk, not inside play()
+        // Vulkan 1.0.3 or later: emulators may draw with it (Android 7+)
+        boolean vk = false;
+        try { vk = android.os.Build.VERSION.SDK_INT >= 24 && getContext().getPackageManager().hasSystemFeature("android.hardware.vulkan.version", 0x400003); } catch (Exception e) { /* no */ }
+        r.put("vulkan", vk);
         call.resolve(r);
     }
 
@@ -107,6 +111,7 @@ public class SaLinkOsPlugin extends Plugin {
         i.putExtra("resume", Boolean.TRUE.equals(call.getBoolean("resume", false)));
         i.putExtra("graphics", call.getString("graphics", "auto"));
         i.putExtra("unzip", Boolean.TRUE.equals(call.getBoolean("unzip", false)));
+        i.putExtra("vulkan", Boolean.TRUE.equals(call.getBoolean("vulkan", false)));
         try {
             JSArray ex = call.getArray("exts", new JSArray());
             String[] e = new String[ex.length()];

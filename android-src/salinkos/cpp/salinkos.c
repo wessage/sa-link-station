@@ -31,6 +31,7 @@
 #include <unistd.h>
 #include <ucontext.h>
 #include "libretro_min.h"
+#include "vk.h"
 
 #define TAG "SALINKOS"
 /* Everything is logged to logcat and to a file the overlay can show, so a problem on a phone can be read
@@ -52,6 +53,7 @@ static void vlog(int prio, const char *tag, const char *fmt, va_list ap) {
    va_end(ap2);
 }
 static void logp(int prio, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vlog(prio, TAG, fmt, ap); va_end(ap); }
+void salinkos_log(int prio, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vlog(prio, TAG, fmt, ap); va_end(ap); }
 #define LOGI(...) logp(ANDROID_LOG_INFO, __VA_ARGS__)
 
 /* If the emulator (or anything else in this process) crashes, write where it happened to the log before
@@ -261,6 +263,10 @@ static void apply_graphics(int level) {
 /* ---------- video ---------- */
 static struct retro_hw_render_callback hw;
 static bool use_hw, fbo_resize_pending, want_shared;
+static bool use_vk;            /* the emulator draws with Vulkan (vk.c); its pictures come here as pixels */
+static bool frame_vk, vk_bgra;
+static GLuint vk_tex;
+static int vk_w, vk_h;
 
 /* A core that asks for a shared context (Dolphin does) keeps its OpenGL state from one frame to the next:
  * which buffers, shaders and textures are bound. Drawing the screen here changes that state, so such a core
@@ -344,6 +350,7 @@ static void gl_setup(void) {
    a_pos = glGetAttribLocation(prog, "a_pos");
    a_uv = glGetAttribLocation(prog, "a_uv");
    sw_tex = 0; sw_w = sw_h = 0;
+   vk_tex = 0; vk_w = vk_h = 0;
 }
 
 static void make_fbo(void) {
@@ -417,11 +424,36 @@ static void upload_sw(const void *data, unsigned w, unsigned h, size_t pitch) {
    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 }
 
+/* a picture the emulator drew with Vulkan, copied out by vk.c: onto a texture of its own (smooth scaling, like
+ * the OpenGL pictures) */
+static void show_vk(const void *px, unsigned w, unsigned h, bool bgra) {
+   if (!vk_tex) {
+      glGenTextures(1, &vk_tex);
+      glBindTexture(GL_TEXTURE_2D, vk_tex);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   }
+   glBindTexture(GL_TEXTURE_2D, vk_tex);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+   if ((int)w != vk_w || (int)h != vk_h) { glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px); vk_w = (int)w; vk_h = (int)h; }
+   else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+   vk_bgra = bgra;
+   frame_vk = true;
+}
+
 static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch) {
    if (!data || !w || !h) return; /* repeat the last frame */
    frame_w = w; frame_h = h; have_frame = true;
-   if (data == RETRO_HW_FRAME_BUFFER_VALID) { frame_hw = true; return; }
+   if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+      if (use_vk) { vk_capture(w, h); return; } /* may come from the emulator's own GPU thread: no OpenGL here */
+      frame_hw = true; return;
+   }
    frame_hw = false;
+   frame_vk = false;
    upload_sw(data, w, h, pitch);
 }
 
@@ -451,15 +483,16 @@ static void present(void) {
    glViewport(vp[0], vp[1], vp[2], vp[3]);
    glActiveTexture(GL_TEXTURE0);
    glBindSampler(0, 0);
-   glBindTexture(GL_TEXTURE_2D, frame_hw ? fbo_tex : sw_tex);
-   float u = frame_hw ? (float)frame_w / (float)fbo_w : 1.0f, v = frame_hw ? (float)frame_h / (float)fbo_h : 1.0f;
-   bool flip = frame_hw ? !hw.bottom_left_origin : true;
+   bool hwf = frame_hw && !frame_vk;
+   glBindTexture(GL_TEXTURE_2D, frame_vk ? vk_tex : hwf ? fbo_tex : sw_tex);
+   float u = hwf ? (float)frame_w / (float)fbo_w : 1.0f, v = hwf ? (float)frame_h / (float)fbo_h : 1.0f;
+   bool flip = hwf ? !hw.bottom_left_origin : true;
    static const float pos[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
    float uv[8];
    if (!flip) { float t[8] = { 0, 0, u, 0, 0, v, u, v }; memcpy(uv, t, sizeof uv); }
    else { float t[8] = { 0, v, u, v, 0, 0, u, 0 }; memcpy(uv, t, sizeof uv); }
    glUniform1i(u_tex, 0);
-   glUniform1f(u_swap, (!frame_hw && pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) ? 1.0f : 0.0f);
+   glUniform1f(u_swap, frame_vk ? (vk_bgra ? 1.0f : 0.0f) : (!frame_hw && pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) ? 1.0f : 0.0f);
    glEnableVertexAttribArray((GLuint)a_pos);
    glVertexAttribPointer((GLuint)a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
    glEnableVertexAttribArray((GLuint)a_uv);
@@ -547,6 +580,8 @@ static void perf_stop(struct retro_perf_counter *c) { if (c) c->total += perf_ti
 static void perf_log(void) {}
 
 static bool environment(unsigned cmd, void *data) {
+   bool vk_ret;
+   if (vk_environment(cmd, data, &vk_ret)) return vk_ret;
    switch (cmd) {
    case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool *)data = true; return true;
    case RETRO_ENVIRONMENT_GET_OVERSCAN: *(bool *)data = false; return true;
@@ -602,12 +637,21 @@ static bool environment(unsigned cmd, void *data) {
       return ov != NULL;
    }
    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = opts_dirty; opts_dirty = false; return true;
-   case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned *)data = RETRO_HW_CONTEXT_OPENGLES3; return true;
+   case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+      *(unsigned *)data = vk_wanted() && vk_available() ? RETRO_HW_CONTEXT_VULKAN : RETRO_HW_CONTEXT_OPENGLES3;
+      return true;
    case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: want_shared = true; return true;
    case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       struct retro_hw_render_callback *cb = data;
       bool gles = cb->context_type == RETRO_HW_CONTEXT_OPENGLES2 || cb->context_type == RETRO_HW_CONTEXT_OPENGLES3 ||
                   (cb->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION && cb->version_major <= 3);
+      if (cb->context_type == RETRO_HW_CONTEXT_VULKAN) { /* only for a game set to Vulkan */
+         bool ok = vk_wanted() && vk_available();
+         LOGI("core asks for Vulkan: %s", ok ? "yes" : "no");
+         if (!ok) return false;
+         hw = *cb; use_vk = true;
+         return true;
+      }
       LOGI("core asks for GPU context type %d (%u.%u): %s", cb->context_type, cb->version_major, cb->version_minor, gles ? "yes" : "no");
       if (!gles) return false;
       cb->get_current_framebuffer = get_current_framebuffer;
@@ -771,15 +815,19 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
    core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
    memset(&av, 0, sizeof av);
    core.get_system_av_info(&av);
-   LOGI("game loaded: %ux%u (max %ux%u) %.3f fps, %.0f Hz audio, GPU: %d",
-        av.geometry.base_width, av.geometry.base_height, av.geometry.max_width, av.geometry.max_height, av.timing.fps, av.timing.sample_rate, use_hw);
+   LOGI("game loaded: %ux%u (max %ux%u) %.3f fps, %.0f Hz audio, GPU: %s",
+        av.geometry.base_width, av.geometry.base_height, av.geometry.max_width, av.geometry.max_height, av.timing.fps, av.timing.sample_rate,
+        use_vk ? "Vulkan" : use_hw ? "OpenGL" : "none");
 
    size_t cap = (size_t)((av.timing.sample_rate > 0 ? av.timing.sample_rate : 48000) * 0.5) * 2;
    pthread_mutex_lock(&ring_mx);
    ring = calloc(cap, sizeof *ring); ring_cap = cap; ring_r = ring_w = ring_n = 0;
    pthread_mutex_unlock(&ring_mx);
 
-   if (use_hw) { make_core_context(); core_enter(); make_fbo(); if (hw.context_reset) hw.context_reset(); core_leave(); }
+   if (use_vk) {
+      if (!vk_create(err, sizeof err)) goto fail;
+      if (hw.context_reset) hw.context_reset();
+   } else if (use_hw) { make_core_context(); core_enter(); make_fbo(); if (hw.context_reset) hw.context_reset(); core_leave(); }
    sram_io(false);
    loaded = true;
    return NULL;
@@ -829,6 +877,15 @@ JNIEXPORT jstring JNICALL JNI(nativeMessage)(JNIEnv *env, jclass cls) {
    return s;
 }
 
+/* the player set this game to Vulkan: the window Vulkan checks the screen with (before nativeLoad) */
+JNIEXPORT jboolean JNICALL JNI(nativeVulkan)(JNIEnv *env, jclass cls, jobject surface) {
+   (void)cls;
+   if (!vk_available()) { LOGE("Vulkan: libvulkan.so isn't usable on this phone"); return JNI_FALSE; }
+   vk_want(env, surface);
+   return JNI_TRUE;
+}
+JNIEXPORT jstring JNICALL JNI(nativeVulkanGpu)(JNIEnv *env, jclass cls) { (void)cls; return jstr(env, use_vk ? vk_gpu_name() : ""); }
+
 JNIEXPORT void JNICALL JNI(nativeSurface)(JNIEnv *env, jclass cls, jint w, jint h) { (void)env; (void)cls; surf_w = w; surf_h = h; }
 JNIEXPORT void JNICALL JNI(nativeRect)(JNIEnv *env, jclass cls, jfloat x, jfloat y, jfloat w, jfloat h) {
    (void)env; (void)cls; rect[0] = x; rect[1] = y; rect[2] = w; rect[3] = h;
@@ -858,6 +915,7 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
       if (acc > ft * 4) acc = 0;
    }
    last_ns = now;
+   if (use_vk) vk_take(show_vk);
    present();
 }
 
@@ -959,10 +1017,11 @@ JNIEXPORT void JNICALL JNI(nativeUnload)(JNIEnv *env, jclass cls) {
    if (!loaded) return;
    sram_io(true);
    core_enter();
-   if (use_hw && hw.context_destroy) hw.context_destroy();
+   if ((use_hw || use_vk) && hw.context_destroy) hw.context_destroy();
    core.unload_game();
    core.deinit();
    core_leave();
    drop_core_context();
+   if (use_vk) vk_destroy();
    loaded = false;
 }

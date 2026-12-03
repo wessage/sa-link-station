@@ -34,6 +34,10 @@ final class SaLinkOsNative {
     static native boolean nativeViewport(int[] out);
     static native String nativeMessage();
     static native void nativeUnload();
+    /** This game draws with Vulkan: the window Vulkan checks the screen with. Before nativeLoad. False: no Vulkan here. */
+    static native boolean nativeVulkan(android.view.Surface window);
+    /** The Vulkan GPU in use, or "" with OpenGL. */
+    static native String nativeVulkanGpu();
     /** Unpacks a .7z file into dir. Returns the unpacked files' names, one per line, or "!" and a message. */
     static native String nativeUnpack7z(String archive, String dir);
     /** How far nativeUnpack7z is, in thousandths. Safe from any thread. */
