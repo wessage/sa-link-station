@@ -115,7 +115,15 @@ async function playExternal(g) {
 async function addExternal(c) {
   let r;
   try { r = await S.external.pick(); } catch (e) { toast('Couldn’t open the file picker'); return; }
-  const list = (r && r.files) || [];
+  const picked = (r && r.files) || [];
+  // emulators read games from the phone's storage as they are, so a .7z or .rar has to be unpacked first
+  const packed = picked.filter((f) => /\.(7z|rar)$/i.test(f.name || ''));
+  const list = picked.filter((f) => !packed.includes(f));
+  if (packed.length) {
+    info(packed.length === 1 ? `Unpack ${cleanTitle(packed[0].name || 'this game')} first` : 'Unpack these games first',
+      `${packed.map((f) => f.name).join(', ')} ${packed.length === 1 ? 'is a packed archive' : 'are packed archives'}. ${c.name} games have to be unpacked to play: open the file in a file manager app (Files by Google, ZArchiver or similar), extract it, then tap Add games and pick the game file inside${c.ext.length ? ` (${c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)).map((x) => '.' + x).join(', ')})` : ''}. Zip files work as they are.`,
+      [{ label: 'OK', go: true }]);
+  }
   for (const f of list) {
     const id = 'x' + hash(new TextEncoder().encode(f.uri), c.id.slice(0, 2)).replace(/[^a-z0-9]/gi, '');
     const g = { id, console: c.id, title: cleanTitle(f.name || 'Game'), name: f.name, size: f.size > 0 ? f.size : 0, uri: f.uri, external: true, added: Date.now() };
@@ -179,7 +187,7 @@ async function playOs(g, resume) {
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ ...target, name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
+    r = await S.salinkos.play({ ...target, unzip: !!target.uri && /\.zip$/i.test(g.name || ''), exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;

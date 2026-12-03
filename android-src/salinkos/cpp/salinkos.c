@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <signal.h>
 #include <unistd.h>
@@ -726,6 +727,27 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
    struct retro_system_info si; memset(&si, 0, sizeof si);
    core.get_system_info(&si);
    LOGI("core %s %s, full path: %d", si.library_name ? si.library_name : "?", si.library_version ? si.library_version : "", si.need_fullpath);
+   { /* a file the emulator doesn't list: say so, rather than let it start on something it can't run */
+      const char *dot = strrchr(game_path, '.'), *slash = strrchr(game_path, '/');
+      const char *exts = si.valid_extensions;
+      if (dot && (!slash || dot > slash) && exts && *exts) {
+         char ext[32]; snprintf(ext, sizeof ext, "%s", dot + 1);
+         for (char *c = ext; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+         bool ok = false;
+         for (const char *p = exts; p && *p && !ok;) {
+            const char *bar = strchr(p, '|');
+            size_t len = bar ? (size_t)(bar - p) : strlen(p);
+            ok = len == strlen(ext) && !strncasecmp(p, ext, len);
+            p = bar ? bar + 1 : NULL;
+         }
+         if (!ok) {
+            char list[256]; snprintf(list, sizeof list, "%s", exts);
+            for (char *c = list; *c; c++) if (*c == '|') *c = ' ';
+            snprintf(err, sizeof err, "This emulator can't open .%s files. It opens: %s. If the game is inside an archive (.zip, .7z, .rar), unpack it first.", ext, list);
+            goto fail;
+         }
+      }
+   }
    struct retro_game_info gi; memset(&gi, 0, sizeof gi);
    gi.path = game_path;
    if (!si.need_fullpath) { /* small games are handed over in memory */

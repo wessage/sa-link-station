@@ -263,6 +263,13 @@ public class SaLinkOsActivity extends Activity {
                 return;
             }
             note("game path: " + gamePath);
+            String lower = gamePath.toLowerCase();
+            if (lower.endsWith(".7z") || lower.endsWith(".rar")) {
+                fail(title + " is packed in a ." + lower.substring(lower.lastIndexOf('.') + 1) + " archive, which " + engine
+                    + " can’t open. Unpack it with a file manager app (Files by Google, ZArchiver or similar), then remove it here and add the unpacked game file.");
+                return;
+            }
+            if (lower.endsWith(".zip") && getIntent().getBooleanExtra("unzip", false)) gamePath = unzipped(gamePath);
         } catch (SecurityException e) {
             fail("SA LINK STATION lost permission to read this game. Go back, remove it and add it again.");
             return;
@@ -272,6 +279,55 @@ public class SaLinkOsActivity extends Activity {
             return;
         }
         ui.post(this::startGl);
+    }
+
+    /** A zipped game, unpacked once into SA LINK OS's games folder (again only if the zip changes). */
+    private String unzipped(String zip) throws Exception {
+        File src = new File(zip);
+        File dir = new File(new File(osDir, "games"), safe(gameId));
+        File mark = new File(dir, ".from");
+        String stamp = src.length() + "/" + src.lastModified();
+        File main = new File(dir, ".main");
+        if (mark.exists() && main.exists()) {
+            try (FileInputStream a = new FileInputStream(mark); FileInputStream b = new FileInputStream(main)) {
+                byte[] ma = new byte[(int) mark.length()], mb = new byte[(int) main.length()];
+                a.read(ma); b.read(mb);
+                File f = new File(dir, new String(mb, "UTF-8").trim());
+                if (new String(ma, "UTF-8").equals(stamp) && f.isFile()) { note("using unpacked copy " + f.getPath()); return f.getPath(); }
+            }
+        }
+        String[] kinds = getIntent().getStringArrayExtra("exts");
+        String top = dir.getCanonicalPath() + File.separator, best = null, sheet = null, kind = null;
+        long bestSize = -1, total = Math.max(1, src.length()), done = 0, lastShown = 0;
+        mark.delete(); main.delete();
+        byte[] buf = new byte[1 << 16];
+        try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.BufferedInputStream(new FileInputStream(src), 1 << 16))) {
+            java.util.zip.ZipEntry e;
+            while ((e = z.getNextEntry()) != null) {
+                File out = new File(dir, e.getName());
+                if (e.isDirectory() || !out.getCanonicalPath().startsWith(top)) continue;
+                out.getParentFile().mkdirs();
+                long size = 0;
+                try (OutputStream os = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = z.read(buf)) > 0) {
+                        os.write(buf, 0, n); size += n; done += n;
+                        if (done - lastShown > (32 << 20)) { lastShown = done; setStatus("Unpacking " + title + " (first time only): " + Math.min(99, done * 100 / total) + "%"); }
+                    }
+                }
+                String rel = out.getCanonicalPath().substring(top.length()), l = rel.toLowerCase();
+                if (l.matches(".*\\.(cue|gdi|m3u|ccd)$")) sheet = rel;
+                if (kinds != null) for (String k : kinds) if (l.endsWith("." + k) && kind == null) kind = rel;
+                if (size > bestSize) { bestSize = size; best = rel; }
+            }
+        }
+        String pick = sheet != null ? sheet : kind != null ? kind : best;
+        if (pick == null) throw new Exception("empty zip");
+        try (FileOutputStream f = new FileOutputStream(main)) { f.write(pick.getBytes("UTF-8")); }
+        try (FileOutputStream f = new FileOutputStream(mark)) { f.write(stamp.getBytes("UTF-8")); }
+        setStatus("Opening " + title);
+        note("unpacked to " + new File(dir, pick).getPath());
+        return new File(dir, pick).getPath();
     }
 
     /** The path apps use for a file in shared storage, from the path its open file descriptor shows. */

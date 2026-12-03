@@ -102,6 +102,13 @@ public class SaLinkOsPlugin extends Plugin {
         i.putExtra("prefs", call.getString("prefs", "{}"));
         i.putExtra("resume", Boolean.TRUE.equals(call.getBoolean("resume", false)));
         i.putExtra("graphics", call.getString("graphics", "auto"));
+        i.putExtra("unzip", Boolean.TRUE.equals(call.getBoolean("unzip", false)));
+        try {
+            JSArray ex = call.getArray("exts", new JSArray());
+            String[] e = new String[ex.length()];
+            for (int n = 0; n < e.length; n++) e[n] = ex.getString(n);
+            i.putExtra("exts", e);
+        } catch (Exception e) { /* any file */ }
         String[] zips = new String[sys.length()];
         for (int n = 0; n < zips.length; n++) zips[n] = sys.optString(n);
         i.putExtra("sys", zips);
