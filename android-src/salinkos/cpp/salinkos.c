@@ -259,7 +259,49 @@ static void apply_graphics(int level) {
 
 /* ---------- video ---------- */
 static struct retro_hw_render_callback hw;
-static bool use_hw, fbo_resize_pending;
+static bool use_hw, fbo_resize_pending, want_shared;
+
+/* A core that asks for a shared context (Dolphin does) keeps its OpenGL state from one frame to the next:
+ * which buffers, shaders and textures are bound. Drawing the screen here changes that state, so such a core
+ * gets an OpenGL context of its own that shares textures with ours, and it is made current only while the
+ * core runs. Without this, Dolphin drew with our leftover settings and crashed in the graphics driver. */
+static EGLDisplay egl_dpy = EGL_NO_DISPLAY;
+static EGLContext main_ctx = EGL_NO_CONTEXT, core_ctx = EGL_NO_CONTEXT;
+static EGLSurface cur_draw = EGL_NO_SURFACE, cur_read = EGL_NO_SURFACE;
+static void make_core_context(void) {
+   if (!want_shared || !use_hw) return;
+   egl_dpy = eglGetCurrentDisplay();
+   main_ctx = eglGetCurrentContext();
+   if (egl_dpy == EGL_NO_DISPLAY || main_ctx == EGL_NO_CONTEXT) return;
+   EGLint id = 0, n = 0, ver = 3;
+   EGLConfig cfg = NULL;
+   eglQueryContext(egl_dpy, main_ctx, EGL_CONFIG_ID, &id);
+   eglQueryContext(egl_dpy, main_ctx, EGL_CONTEXT_CLIENT_VERSION, &ver);
+   EGLint want[] = { EGL_CONFIG_ID, id, EGL_NONE };
+   if (!eglChooseConfig(egl_dpy, want, &cfg, 1, &n) || n < 1) cfg = NULL;
+   EGLint attrs[] = { EGL_CONTEXT_CLIENT_VERSION, ver >= 3 ? 3 : ver, EGL_NONE };
+   core_ctx = eglCreateContext(egl_dpy, cfg, main_ctx, attrs);
+   if (core_ctx == EGL_NO_CONTEXT) LOGE("couldn't give the emulator its own OpenGL context (0x%x)", eglGetError());
+   else LOGI("the emulator has its own OpenGL context");
+}
+static void core_enter(void) {
+   if (core_ctx == EGL_NO_CONTEXT) return;
+   cur_draw = eglGetCurrentSurface(EGL_DRAW);
+   cur_read = eglGetCurrentSurface(EGL_READ);
+   if (!eglMakeCurrent(egl_dpy, cur_draw, cur_read, core_ctx)) LOGE("switching to the emulator's context failed (0x%x)", eglGetError());
+}
+static void core_leave(void) {
+   if (core_ctx == EGL_NO_CONTEXT) return;
+   GLsync done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0); /* its picture is finished before ours samples it */
+   glFlush();
+   eglMakeCurrent(egl_dpy, cur_draw, cur_read, main_ctx);
+   if (done) { glWaitSync(done, 0, GL_TIMEOUT_IGNORED); glDeleteSync(done); }
+}
+static void drop_core_context(void) {
+   if (core_ctx == EGL_NO_CONTEXT) return;
+   eglDestroyContext(egl_dpy, core_ctx);
+   core_ctx = EGL_NO_CONTEXT;
+}
 static GLuint fbo, fbo_tex, fbo_rb, sw_tex, prog;
 static GLint u_tex = -1, u_swap = -1, a_pos = -1, a_uv = -1;
 static int fbo_w, fbo_h, sw_w, sw_h;
@@ -560,7 +602,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = opts_dirty; opts_dirty = false; return true;
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *(unsigned *)data = RETRO_HW_CONTEXT_OPENGLES3; return true;
-   case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true;
+   case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: want_shared = true; return true;
    case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       struct retro_hw_render_callback *cb = data;
       bool gles = cb->context_type == RETRO_HW_CONTEXT_OPENGLES2 || cb->context_type == RETRO_HW_CONTEXT_OPENGLES3 ||
@@ -715,7 +757,7 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
    ring = calloc(cap, sizeof *ring); ring_cap = cap; ring_r = ring_w = ring_n = 0;
    pthread_mutex_unlock(&ring_mx);
 
-   if (use_hw) { make_fbo(); if (hw.context_reset) hw.context_reset(); }
+   if (use_hw) { make_core_context(); core_enter(); make_fbo(); if (hw.context_reset) hw.context_reset(); core_leave(); }
    sram_io(false);
    loaded = true;
    return NULL;
@@ -728,7 +770,11 @@ fail:
 JNIEXPORT void JNICALL JNI(nativeContextReset)(JNIEnv *env, jclass cls) {
    (void)env; (void)cls;
    gl_setup();
-   if (loaded && use_hw) { fbo = fbo_tex = fbo_rb = 0; make_fbo(); if (hw.context_reset) hw.context_reset(); }
+   if (loaded && use_hw) {
+      core_ctx = EGL_NO_CONTEXT; /* went with the old context */
+      fbo = fbo_tex = fbo_rb = 0;
+      make_core_context(); core_enter(); make_fbo(); if (hw.context_reset) hw.context_reset(); core_leave();
+   }
 }
 
 JNIEXPORT void JNICALL JNI(nativeLogFile)(JNIEnv *env, jclass cls, jstring jpath) {
@@ -780,10 +826,14 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
       double ft = 1.0 / (av.timing.fps > 1 ? av.timing.fps : 60.0);
       acc += dt * (fast ? 3.0 : 1.0);
       int runs = 0, most = fast ? 4 : 2;
-      while (acc >= ft && runs < most) { core.run(); runs++; acc -= ft; }
+      if (acc >= ft || fbo_resize_pending) {
+         core_enter();
+         while (acc >= ft && runs < most) { core.run(); runs++; acc -= ft; }
+         if (fbo_resize_pending) { fbo_resize_pending = false; make_fbo(); }
+         core_leave();
+      }
       runs_total += (unsigned)runs;
       if (acc > ft * 4) acc = 0;
-      if (fbo_resize_pending) { fbo_resize_pending = false; make_fbo(); }
    }
    last_ns = now;
    present();
@@ -796,7 +846,7 @@ JNIEXPORT void JNICALL JNI(nativeInput)(JNIEnv *env, jclass cls, jint port, jint
 }
 JNIEXPORT void JNICALL JNI(nativePause)(JNIEnv *env, jclass cls, jboolean p) { (void)env; (void)cls; paused = p; last_ns = 0; acc = 0; }
 JNIEXPORT void JNICALL JNI(nativeFast)(JNIEnv *env, jclass cls, jboolean f) { (void)env; (void)cls; fast = f ? 1 : 0; }
-JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) core.reset(); }
+JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) { core_enter(); core.reset(); core_leave(); } }
 JNIEXPORT jdouble JNICALL JNI(nativeSampleRate)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.sample_rate; }
 JNIEXPORT jint JNICALL JNI(nativeRuns)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return (jint)runs_total; }
 JNIEXPORT jdouble JNICALL JNI(nativeFps)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.fps; }
@@ -827,9 +877,12 @@ static bool state_io(JNIEnv *env, jstring jpath, bool write) {
    char path[1024]; copy_str(env, jpath, path, sizeof path);
    bool ok = false;
    if (write) {
+      core_enter(); /* measuring and saving can both touch the emulator's graphics */
       size_t size = core.serialize_size();
       void *buf = size ? malloc(size) : NULL;
-      if (buf && core.serialize(buf, size)) {
+      bool got = buf && core.serialize(buf, size);
+      core_leave();
+      if (got) {
          FILE *f = fopen(path, "wb");
          if (f) { ok = fwrite(buf, 1, size, f) == size; fclose(f); }
       }
@@ -839,7 +892,7 @@ static bool state_io(JNIEnv *env, jstring jpath, bool write) {
       if (f) {
          fseek(f, 0, SEEK_END); long size = ftell(f); fseek(f, 0, SEEK_SET);
          void *buf = size > 0 ? malloc((size_t)size) : NULL;
-         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size) ok = core.unserialize(buf, (size_t)size);
+         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size) { core_enter(); ok = core.unserialize(buf, (size_t)size); core_leave(); }
          free(buf); fclose(f);
       }
    }
@@ -883,8 +936,11 @@ JNIEXPORT void JNICALL JNI(nativeUnload)(JNIEnv *env, jclass cls) {
    (void)env; (void)cls;
    if (!loaded) return;
    sram_io(true);
+   core_enter();
    if (use_hw && hw.context_destroy) hw.context_destroy();
    core.unload_game();
    core.deinit();
+   core_leave();
+   drop_core_context();
    loaded = false;
 }

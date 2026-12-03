@@ -122,7 +122,8 @@ const DOLPHIN = { app: 'Dolphin', site: 'https://dolphin-emu.org/download/', tar
 // app's assets/os/cores.json, `bios(name)` says where a system file from Setup goes in its system folder,
 // and `hle` lists settings that let it run without a missing BIOS.
 const GC_REGION = (n) => (/(^|[^a-z])(eur|pal)([^a-z]|$)/i.test(n) ? 'EUR' : /(^|[^a-z])(jap|jpn|jp|ntsc-?j)([^a-z]|$)/i.test(n) ? 'JAP' : 'USA');
-const OS_DOLPHIN = { core: 'dolphin', bios: (n) => (/(^|\/)ipl\.bin$/i.test(n) ? `dolphin-emu/Sys/GC/${GC_REGION(n)}/IPL.bin` : null) };
+// Dolphin keeps its CPU and GPU threads in step: fewer random freezes and garbled graphics on phones
+const OS_DOLPHIN = { core: 'dolphin', options: ['dolphin_sync_gpu=enabled'], bios: (n) => (/(^|\/)ipl\.bin$/i.test(n) ? `dolphin-emu/Sys/GC/${GC_REGION(n)}/IPL.bin` : null) };
 
 // Systems people can add from the console manager. They have no emulator in SA LINK STATION yet:
 // you can set them up, import games and system files, and they'll be ready when a core is wired in
@@ -132,7 +133,7 @@ const EXTRA = [
     pad: { left: ['stick', 'dpad'], face: [b(8, 'A', 0.7, 0.9, MINT, 1.3), b(0, 'B', -0.35, 1.45, CORAL, 0.8), b(9, 'X', 1.75, 0.55, GREY, 0.8), b(1, 'Y', 0.55, -0.25, GREY, 0.8)],
       shoulders: [{ i: 12, t: 'L' }, { i: 11, t: 'Z' }, { i: 13, t: 'R' }], center: [start()] },
     bios: [{ f: 'IPL.bin', d: 'Boot menu from your console (2 MB). A zip or rar with USA, EUR and JAP copies works too', type: 'BIOS', size: 2097152 }] },
-  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true, external: DOLPHIN, os: { core: 'dolphin' },
+  { id: 'wii', name: 'Wii', full: 'Nintendo Wii', short: 'WII', color: '#dfe6ee', ext: ['iso', 'wbfs', 'rvz', 'wad', 'dol', 'elf'], aspect: 16 / 9, soon: true, external: DOLPHIN, os: { core: 'dolphin', options: ['dolphin_sync_gpu=enabled'] },
     pad: { left: ['stick', 'dpad'], face: DIAMOND({ i: 9, t: 'x' }, { i: 1, t: 'y' }, { i: 8, t: 'a' }, { i: 0, t: 'b' }), shoulders: [{ i: 12, t: 'ZL' }, { i: 10, t: 'L' }, { i: 11, t: 'R' }, { i: 13, t: 'ZR' }], center: [sel('−'), { i: 14, t: 'Home' }, start('+')] },
     bios: [{ f: 'NAND backup folder', d: 'System menu and saves from your console', type: 'Firmware', folder: true }] },
   { id: 'wiiu', name: 'Wii U', full: 'Nintendo Wii U', short: 'WIIU', color: '#7fd0ff', ext: ['wua', 'wud', 'wux', 'rpx', 'iso'], aspect: 16 / 9, soon: true,
