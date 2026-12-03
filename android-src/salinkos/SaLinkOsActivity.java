@@ -605,6 +605,8 @@ public class SaLinkOsActivity extends Activity {
                     if (!SaLinkOsNative.nativeVulkan(vkWindow.getSurface())) note("Vulkan isn't usable here: OpenGL instead");
                 } catch (Throwable t) { note("Vulkan window: " + t + ": OpenGL instead"); }
             }
+            String wrong = wrongDisc(coreLib, gamePath);
+            if (wrong != null) { note("not loaded: " + wrong); fail(wrong); return; }
             String err;
             try {
                 err = SaLinkOsNative.nativeLoad(coreLib, gamePath, sysDir.getPath(), saveDir.getPath(), sramPath, options(), graphicsLevel);
@@ -953,6 +955,49 @@ public class SaLinkOsActivity extends Activity {
         status = s;
         event("{\"type\":\"status\",\"text\":" + (s == null ? "null" : JSONObject.quote(s)) + "}");
     }
+    /**
+     * A disc image made for another console, caught before the emulator trips over it: the PSP emulator
+     * crashes on a PlayStation 2 disc instead of saying no. Reads the disc's own label (ISO 9660): PSP
+     * discs say "PSP GAME", PlayStation ones "PLAYSTATION", and their SYSTEM.CNF says BOOT2 on a PS2.
+     */
+    private String wrongDisc(String lib, String path) {
+        if (lib == null || !lib.contains("ppsspp") || path == null) return null;
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(path, "r")) {
+            if (f.length() < 18 * 2048) return null;
+            byte[] pvd = new byte[2048];
+            f.seek(16 * 2048); f.readFully(pvd);
+            if (pvd[0] != 1 || !"CD001".equals(new String(pvd, 1, 5, "US-ASCII"))) return null; // not a plain disc image (.cso, .pbp)
+            if (!new String(pvd, 8, 32, "US-ASCII").trim().startsWith("PLAYSTATION")) return null;
+            boolean ps2 = f.length() > 900L * 1024 * 1024; // a DVD, if SYSTEM.CNF doesn't say
+            int lba = le32(pvd, 158), len = Math.min(le32(pvd, 166), 64 * 1024);
+            if (lba > 0 && len > 0 && (long) lba * 2048 + len <= f.length()) {
+                byte[] dir = new byte[len];
+                f.seek((long) lba * 2048); f.readFully(dir);
+                for (int i = 0; i + 33 < dir.length; ) {
+                    int n = dir[i] & 0xff;
+                    if (n == 0) { i = (i / 2048 + 1) * 2048; continue; }
+                    int nl = dir[i + 32] & 0xff;
+                    if (i + 33 + nl > dir.length) break;
+                    if (new String(dir, i + 33, nl, "US-ASCII").toUpperCase().startsWith("SYSTEM.CNF")) {
+                        long at = (long) le32(dir, i + 2) * 2048; int sz = Math.min(le32(dir, i + 10), 2048);
+                        if (sz > 0 && at + sz <= f.length()) {
+                            byte[] cnf = new byte[sz]; f.seek(at); f.readFully(cnf);
+                            ps2 = new String(cnf, "US-ASCII").contains("BOOT2");
+                        }
+                        break;
+                    }
+                    i += n;
+                }
+            }
+            String t = title == null || title.isEmpty() ? "This game" : title;
+            return ps2 ? t + " is a PlayStation 2 game, not a PSP game, so the PSP emulator can’t run it. PlayStation 2 games don’t play in SA LINK STATION yet."
+                       : t + " is a PlayStation (PS1) game, not a PSP game. Add it under PlayStation to play it.";
+        } catch (Exception e) {
+            return null; // couldn't read it here: let the emulator try
+        }
+    }
+    private static int le32(byte[] b, int o) { return (b[o] & 0xff) | (b[o + 1] & 0xff) << 8 | (b[o + 2] & 0xff) << 16 | (b[o + 3] & 0xff) << 24; }
+
     private void fail(String msg) {
         failed = true;
         ui.post(this::renderWhenNeeded);

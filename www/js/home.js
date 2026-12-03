@@ -710,6 +710,14 @@ async function addGames(list, fromFolder, c = current) {
         for (const f of gr.files) parts.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
         blob = zipStore(parts);
       } else blob = gr.file;
+      // a PlayStation 2 or PS1 disc added as a PSP game: the PSP emulator would crash on it
+      if (c.id === 'psp' && /\.iso$/i.test(gr.name || '') && blob.size > 0x8800) {
+        const pvd = new Uint8Array(await blob.slice(0x8000, 0x8028).arrayBuffer());
+        if (pvd[0] === 1 && String.fromCharCode(...pvd.slice(8, 40)).trim().startsWith('PLAYSTATION')) {
+          toast(`${gr.title} is a ${blob.size > 900 * 1024 * 1024 ? 'PlayStation 2' : 'PlayStation'} disc, not a PSP game.`);
+          continue;
+        }
+      }
       const head = new Uint8Array(await blob.slice(0, Math.min(blob.size, 4 << 20)).arrayBuffer());
       const id = 'g' + hash(head, c.id.slice(0, 2)).replace(/[^a-z0-9]/gi, '') + blob.size.toString(36);
       const g = { id, console: c.id, title: gr.title, name: gr.name, blob, size: blob.size, added: Date.now() };
