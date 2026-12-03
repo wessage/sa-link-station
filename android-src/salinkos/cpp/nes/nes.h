@@ -39,7 +39,8 @@ typedef struct {
   int16_t line;                      // -1 (pre-render) .. 239 visible, 240.. vblank
   uint16_t dot;                      // last dot done, 0..340
   uint8_t odd, nmi_out, frame_done, spr_count;
-  uint8_t no_vbl, skip, exb, pad;    // no_vbl: $2002 read just before vblank; exb: MMC5 extended attribute of the tile being fetched
+  uint8_t no_vbl, skip, exb, ren;    // no_vbl: $2002 read just before vblank; exb: MMC5 extended attribute of the tile being fetched;
+                                     // ren: rendering as the chip acts on it, behind $2001 (bit 0: 1 dot, fetches; bit 1: 2 dots, scrolling)
   uint8_t nt, at, plo, phi;          // background fetch latches
   uint16_t bg_lo, bg_hi, at_lo, at_hi;
   uint64_t master;                   // master clock the PPU has run to

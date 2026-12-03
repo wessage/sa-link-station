@@ -130,7 +130,7 @@ static inline void fetch(int dot) {
     }
     case 4: P.plo = R.exattr ? ex_pattern(0) : ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7)); break;
     case 6: P.phi = R.exattr ? ex_pattern(1) : ppu_mem(((P.ctrl & 0x10) << 8) | (P.nt << 4) | ((P.v >> 12) & 7) | 8); break;
-    case 7: inc_x(); break;
+    case 7: if (P.ren & 2) inc_x(); break;
   }
 }
 
@@ -165,15 +165,18 @@ static void ppu_dot(void) {
   if (P.line == -1 && P.dot == 338) P.skip = P.odd && rendering() && N.region == REGION_NTSC;
   else if (P.line == -1 && P.dot == 340 && P.skip) { P.dot = 0; P.line = 0; }
 
-  int dot = P.dot, line = P.line;
+  // A $2001 write that turns rendering on or off reaches the chip's fetches a dot later, and its scroll
+  // counters a dot after that. Battletoads turns rendering on around dot 255 and needs the dot-256 line
+  // step not to happen yet, or its sprite 0 hit never comes and the game waits forever.
+  int dot = P.dot, line = P.line, scroll = P.ren & 2;
   if (line < 240) {
-    if (rendering()) {
+    if (P.ren & 1) {
       if (R.chr_phase && (dot == 257 || dot == 321)) R.chr_phase(dot == 257); // MMC5: sprite and background CHR sets
       if ((dot >= 2 && dot <= 257) || (dot >= 321 && dot <= 337)) fetch(dot);
-      if (dot == 256) inc_y();
-      else if (dot == 257) { P.v = (P.v & ~0x41f) | (P.t & 0x41f); sprite_eval(); }
+      if (dot == 256) { if (scroll) inc_y(); }
+      else if (dot == 257) { if (scroll) P.v = (P.v & ~0x41f) | (P.t & 0x41f); sprite_eval(); }
       if (dot >= 257 && dot <= 320) { P.oam_addr = 0; sprite_fetch(dot); if (dot == 320) sprite_line(); }
-      if (line == -1 && dot >= 280 && dot <= 304) P.v = (P.v & ~0x7be0) | (P.t & 0x7be0);
+      if (line == -1 && dot >= 280 && dot <= 304 && scroll) P.v = (P.v & ~0x7be0) | (P.t & 0x7be0);
     } else if (dot == 320) {
       memset(P.line_spr, 0, sizeof P.line_spr);
     }
@@ -193,6 +196,7 @@ static void ppu_dot(void) {
       update_nmi();
     }
   }
+  P.ren = (uint8_t)(((P.ren & 1) << 1) | (rendering() ? 1 : 0));
 }
 
 void ppu_run_to(uint64_t m) {
