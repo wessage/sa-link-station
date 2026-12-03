@@ -30,3 +30,8 @@ add_library(salinkrar SHARED ${UNRAR_SRC})
 target_compile_definitions(salinkrar PRIVATE RARDLL RAR_SMP UNIX_TIME_NS _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
 target_compile_options(salinkrar PRIVATE -O2 -std=c++11 -fexceptions -w)
 target_link_libraries(salinkrar log)
+
+# SA LINK OS NES: our own NES core (nes/), a libretro core like the downloaded ones
+add_library(salinknes_libretro_android SHARED nes/cpu.c nes/ppu.c nes/apu.c nes/cart.c nes/libretro.c)
+target_compile_options(salinknes_libretro_android PRIVATE -O3 -Wall -fvisibility=hidden)
+target_link_libraries(salinknes_libretro_android m)

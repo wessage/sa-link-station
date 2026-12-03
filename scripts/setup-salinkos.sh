@@ -80,6 +80,10 @@ for entry in "${CORES[@]}"; do
   [ "$json" != "[" ] && json="$json,"
   json="$json{\"core\":\"$core\",\"lib\":\"$lib\",\"sys\":$sysjson}"
 done
+# SA LINK OS NES, our own core: built from android-src/salinkos/cpp/nes with the app (not downloaded)
+[ "$json" != "[" ] && json="$json,"
+json="$json{\"core\":\"salinknes\",\"lib\":\"libsalinknes_libretro_android.so\",\"sys\":[]}"
+say "core salinknes: SA LINK OS NES, built from source"
 json="$json]"
 echo "$json" > "$SRC/assets/os/cores.json"
 say "cores.json: $json"

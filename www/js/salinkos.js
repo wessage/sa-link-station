@@ -106,13 +106,26 @@ async function putSystem(list) {
     }
   }
 }
+const hasCore = (core) => !!(have && (have.cores || []).some((x) => x.core === core));
 S.salinkos = {
   native,
   ready: () => ready,
   /** Is this console's SA LINK OS emulator in this copy of the app (and can this phone run it)? */
   has(c) {
     if (!c || !c.os || !have || have.abi64 === false) return false;
-    return (have.cores || []).some((x) => x.core === c.os.core);
+    return hasCore(c.os.core) || !!(c.os.alt && hasCore(c.os.alt.core));
+  },
+  hasCore,
+  /** Which emulator core plays this game: the game's own choice, else the console's own; the backup core
+   * takes the files the main one can't open (NES: .fds and .unf on FCEUmm) and stands in when the main
+   * one isn't in this copy of the app. */
+  coreFor(c, g) {
+    const alt = c.os.alt;
+    if (g && g.osCore && hasCore(g.osCore)) return g.osCore;
+    const ext = ((g && g.name) || '').toLowerCase().split('.').pop();
+    if (alt && alt.ext && alt.ext.includes(ext) && hasCore(alt.core)) return alt.core;
+    if (hasCore(c.os.core) || !alt) return c.os.core;
+    return alt.core;
   },
   name: (c) => 'SA LINK OS ' + c.name,
   /** Can this copy of the app do it? 'unpack': .zip/.7z/.rar games; 'systemFiles': BIOS sent with putSystem */

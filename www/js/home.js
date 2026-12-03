@@ -138,7 +138,8 @@ async function addExternal(c) {
 
 // ---------- games that play on SA LINK OS (Android) ----------
 async function playOs(g, resume) {
-  const c = consoleById(g.console), name = osName(c);
+  const c = consoleById(g.console), core = S.salinkos.coreFor(c, g);
+  const name = c.os.alt && core === c.os.alt.core ? `${osName(c)} (${c.os.alt.name})` : osName(c);
   const target = {};
   if (g.uri) target.uri = g.uri;
   else if (c.os.copy) { // a game the app keeps: copied into SA LINK OS's games folder the first time it plays
@@ -214,7 +215,7 @@ async function playOs(g, resume) {
   stats.update(g.id, { title: g.title, console: c.id, played: Date.now() });
   let r;
   try {
-    r = await S.salinkos.play({ ...target, unzip, exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core: c.os.core, engine: name, resume: !!resume, options, bios: inline, prefs: JSON.stringify(prefs), graphics });
+    r = await S.salinkos.play({ ...target, unzip, exts: c.ext.filter((x) => !/^(zip|7z|rar)$/.test(x)), name: g.name || '', console: c.id, title: g.title, gameId: g.id, core, engine: name, resume: !!resume, options, bios: inline, prefs: JSON.stringify(prefs), graphics });
   } catch (e) {
     info(`${name} couldn’t start`, (e && e.message) || 'Something went wrong starting the emulator.', [{ label: 'OK', go: true }]);
     return;
@@ -226,6 +227,13 @@ async function playOs(g, resume) {
   if (r.thumb && String(r.thumb).startsWith('data:image/')) { try { await DB.put('saves', r.thumb, g.id + ':thumb'); } catch (e) { /* no picture */ } }
   if (r.graphics && r.graphics !== graphics && games.includes(g)) { g.graphics = r.graphics === 'auto' ? undefined : r.graphics; await DB.put('games', g); } // changed in the game's menu
   refreshAll();
+  // a game the console's own core can't play yet: offer the backup core, and keep it for this game
+  const alt = c.os.alt;
+  if (r.error && alt && core !== alt.core && /mapper|can.t open \./i.test(r.error) && S.salinkos.hasCore(alt.core)) {
+    info(`Play ${g.title} with ${alt.name}?`, `${r.error.replace(/ Set Emulator to .*$/, '')} ${alt.name} can play it, and ${g.title} will keep using it.`,
+      [{ label: `Play with ${alt.name}`, go: true, on: async () => { g.osCore = alt.core; if (games.includes(g)) await DB.put('games', g); play(g.id, false); } }, { label: 'Not now' }]);
+    return;
+  }
   if (!r.done) { const last = await S.salinkos.lastSession(); if (last && last.crashed) crashReport(last); }
 }
 // the last game closed without warning: show where the emulator stopped (from its log)
@@ -424,11 +432,15 @@ function gameRow(g, av) {
   if (c && osOn(c) && webOn(c)) { // SA LINK OS or one of the web emulators
     const lab = el('label', 'coresel'), sel = el('select');
     lab.append(el('span', null, 'Emulator'), sel);
-    const opts = [['os', osName(c)], ...(c.cores ? c.cores.map(([v, n]) => ['web:' + v, n + ' (web)']) : [['web:' + c.core, 'Web emulator']])];
+    const alt = c.os.alt && S.salinkos.hasCore(c.os.alt.core) ? c.os.alt : null;
+    const opts = [['os', osName(c)], ...(alt ? [['os:' + alt.core, `${osName(c)} (${alt.name})`]] : []),
+      ...(c.cores ? c.cores.map(([v, n]) => ['web:' + v, n + ' (web)']) : [['web:' + c.core, 'Web emulator']])];
     for (const [v, n] of opts) { const o = el('option', null, n); o.value = v; sel.append(o); }
-    sel.value = eng === 'web' ? 'web:' + (g.core || c.core) : 'os';
+    const osCore = S.salinkos.coreFor(c, g);
+    sel.value = eng === 'web' ? 'web:' + (g.core || c.core) : alt && osCore === alt.core ? 'os:' + alt.core : 'os';
     sel.addEventListener('change', async () => {
-      if (sel.value === 'os') g.engine = undefined;
+      if (sel.value === 'os') { g.engine = undefined; g.osCore = undefined; }
+      else if (sel.value.startsWith('os:')) { g.engine = undefined; g.osCore = sel.value.slice(3); }
       else { g.engine = 'web'; const v = sel.value.slice(4); g.core = v === c.core ? undefined : v; }
       await DB.put('games', g);
       toast(`${g.title} will play on ${sel.options[sel.selectedIndex].text}`);

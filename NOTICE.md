@@ -5,7 +5,8 @@
 Copyright © 2026 wessage. All rights reserved, except as stated under "License" below.
 
 This covers everything in this repository written for SA LINK STATION, including the app's pages and scripts
-(`www/`), SA LINK OS, the built-in emulation engine (`android-src/salinkos/`), the Android and Windows
+(`www/`), SA LINK OS, the built-in emulation engine (`android-src/salinkos/`) and its own NES core,
+SA LINK OS NES (`android-src/salinkos/cpp/nes/`, written from scratch for SA LINK STATION), the Android and Windows
 shells (`android-src/`, `electron/`), the built-in Genesis engine (`www/js/native/`), the build scripts
 (`scripts/`, `.github/`) and the artwork. Each of these files carries a copyright line pointing here.
 
@@ -29,8 +30,8 @@ There is no warranty. The software is provided "as is", without warranty of any 
 
 ## Open-source software included in the builds
 
-These are downloaded during the build and are not stored in this repository. Each keeps its own
-copyright and license.
+Each keeps its own copyright and license. Most are downloaded during the build and are not stored in this
+repository; the LZMA SDK and UnRAR sources are included in it, unchanged.
 
 | Software | Used for | License |
 | --- | --- | --- |

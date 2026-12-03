@@ -163,11 +163,13 @@ const EXTRA = [
 for (const c of EXTRA) c.extra = true;
 // SA LINK OS on Android for the older consoles: their games are copied into SA LINK OS's games folder the
 // first time they play, and system files from Setup go into its system folder under their own names.
-const OS_CORES = { nes: 'fceumm', snes: 'snes9x', n64: 'mupen64plus_next', gb: 'gambatte', gba: 'mgba', segaMD: 'genesis_plus_gx',
+const OS_CORES = { nes: 'salinknes', snes: 'snes9x', n64: 'mupen64plus_next', gb: 'gambatte', gba: 'mgba', segaMD: 'genesis_plus_gx',
   segaMS: 'genesis_plus_gx', segaGG: 'genesis_plus_gx', segaCD: 'genesis_plus_gx', sega32x: 'picodrive', psx: 'pcsx_rearmed',
   pce: 'mednafen_pce_fast', ngp: 'mednafen_ngp', ws: 'mednafen_wswan', vb: 'mednafen_vb', lynx: 'handy', atari2600: 'stella',
   atari7800: 'prosystem', atari5200: 'a5200', coleco: 'gearcoleco' };
 for (const c of CONSOLES) if (OS_CORES[c.id] && !c.os) c.os = { core: OS_CORES[c.id], copy: true };
+// NES plays on SA LINK OS NES, our own core; FCEUmm stays as the backup (and for Famicom Disk System and UNIF files)
+CONSOLES.find((c) => c.id === 'nes').os.alt = { core: 'fceumm', name: 'FCEUmm', ext: ['fds', 'unf', 'unif'] };
 const ALL = [...CONSOLES, ...EXTRA];
 for (const c of ALL) for (const f of c.bios || []) f.type = f.type || 'BIOS';
 const byId = {}; for (const c of ALL) byId[c.id] = c;
