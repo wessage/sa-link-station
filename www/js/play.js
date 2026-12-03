@@ -625,6 +625,8 @@ function placeEditor() {
 function paintEditor() {
   const o = ctl.o;
   for (const b of $('#ePreset').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === o.preset));
+  $('#eLook').hidden = !(S.SKINS && S.SKINS[con.id]);
+  for (const b of $('#eLook').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === (o.look || 'real')));
   $('#eScale').value = o.scale; $('#eStick').value = o.stick; $('#eGap').value = o.gap; $('#eOp').value = o.opacity; $('#eSnap').checked = !!o.snap;
   $('#eWhere').textContent = `${con.name}, ${ctl.orient === 'landscape' ? 'sideways' : 'upright'} layout`;
   $('#eSave').textContent = 'Save for ' + con.name;
@@ -653,9 +655,11 @@ function buildEditor() {
     b.addEventListener('click', () => { ctl.applyPreset(k); paintEditor(); });
     seg.append(b);
   }
+  $('#eLook').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ctl.setLook(b.dataset.v); paintEditor(); });
   const live = (id, key, regen) => $(id).addEventListener('input', () => {
     ctl.o[key] = +$(id).value; if (key !== 'opacity') ctl.o.preset = 'custom';
-    if (regen) { ctl.regenerate(); ctl.custom = true; } else ctl.render();
+    if (ctl.body && !ctl.custom && key !== 'opacity') ctl.regenerate(); // the real layout keeps its own spacing
+    else if (regen) { ctl.regenerate(); ctl.custom = true; } else ctl.render();
     paintEditor();
   });
   live('#eScale', 'scale', false); live('#eStick', 'stick', false); live('#eGap', 'gap', true); live('#eOp', 'opacity', false);

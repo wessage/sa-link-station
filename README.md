@@ -40,6 +40,16 @@ No commercial games, BIOS, firmware or keys are included. Add game files you own
 
 Each console gets its own touch layout, big by default. Face buttons sit close together: touch the gap between two buttons to press both (run and jump with one thumb), or slide across them.
 
+NES and SNES games use **Like the real controller** by default: the console's own button layout (the same buttons, in the same order and spots, at the same sizes relative to each other) on an SA LINK CONTROLLER drawn for that console's era. Upright, the whole controller sits under the game; sideways, each hand gets its half. A thumb laid flat across two buttons presses both, and the D-pad rocks toward the direction held. **Simple buttons** switches back to the plain layout, and every button can still be moved. More consoles are coming.
+
+## Game room
+
+Picking the NES or SNES opens a game room: an SA LINK console of that era next to a TV, and your games as cartridges on a shelf. Swipe through them, then tap a cartridge or **Insert and play**: it goes into the console, the TV warms up and the view zooms into the screen. A cartridge's label shows the game's cover, downloaded once from the free [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection by the game's file name and kept on your device (turn this off in **Style**). No covers come with the app.
+
+## Your saves
+
+Updates never touch your games or saves. The Android app is always signed with the same key, so each update installs over the last one and keeps the app's data; page updates swap only the app's own files; saved games, save states and settings are stored separately and carried over. Removing a game deletes its save states but keeps its battery save.
+
 **Customize controls** (on a console's page, or Layout while playing) lets you drag any button, resize buttons one at a time, change button, D-pad and stick size, spacing and see-through, snap to a grid, pick a preset (Standard, Large, Fighting, Compact) and reset to default. Layouts are saved per console, separately for upright and sideways; sizes can be saved for every console at once.
 
 USB and Bluetooth controllers are detected automatically (the touch buttons hide while one is connected) and can be remapped in **Controls**. Keyboards work too.

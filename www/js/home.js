@@ -391,8 +391,25 @@ function select(id, open) {
   $('#addFolderBtn').hidden = !!(av.external || (av.os && fromStorage(c)));
   $('#editLayout').href = 'play.html#edit-' + c.id;
   $('#hideConsole').textContent = c.extra ? 'Remove from shelf' : 'Hide from shelf';
-  renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid();
+  renderFree(); renderGames(); renderFiles(); renderPreview(); renderGrid(); renderRoom();
   if (open) $('#detail').classList.add('open');
+}
+// the game room: this console beside a TV, its games as cartridges on a shelf (NES and SNES so far)
+function renderRoom() {
+  const box = $('#room'), c = current;
+  if (!S.room || !S.room.has(c)) { box.hidden = true; if (S.room && S.room.cur) { S.room.cur.destroy(); S.room.cur = null; } return; }
+  box.hidden = false;
+  const mine = gamesFor(c.id).map((g) => ({ id: g.id, title: g.title, name: g.name, freeId: g.freeId, sub: g.freeId ? kindOf(g) : '' }));
+  const fr = freeFor(c.id).filter((f) => f.builtin || !inLibrary(f)).map((f) => ({ id: freePlayId(f), title: f.title, builtin: true, sub: `${kindOf(f)} by ${f.author}` }));
+  const list = [...mine, ...fr], last = store.get('roomPick:' + c.id, '');
+  S.room.mount(box, c, list, {
+    start: Math.max(0, list.findIndex((g) => g.id === last)),
+    available: () => availability(c),
+    canResume: (id) => { const s = stats.get(id) || {}; const g = games.find((x) => x.id === id); return !!s.auto && !(g && engineOf(g) === 'external'); },
+    onPlay: (id, resume) => play(id, resume),
+    onPick: (g) => store.set('roomPick:' + c.id, g.id),
+    toast,
+  });
 }
 function renderFree() {
   const box = $('#free'), list = freeFor(current.id);
@@ -931,6 +948,7 @@ function renderControls() {
     const b = btn(null, p.label, () => { saveGlobalCtl({ preset: k, scale: p.scale, stick: p.stick, gap: p.gap, grid: !!p.grid }); renderControls(); });
     b.setAttribute('aria-pressed', String(g.preset === k)); seg.append(b);
   }
+  for (const b of $('#cLook').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === (g.look || 'real')));
   $('#cScale').value = g.scale; $('#cStick').value = g.stick; $('#cGap').value = g.gap; $('#cOp').value = g.opacity;
   for (const b of $('#cHaptics').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === g.haptics));
   $('#sVolume').value = settings().volume;
@@ -940,8 +958,11 @@ function renderControls() {
 for (const [id, k] of [['#cScale', 'scale'], ['#cStick', 'stick'], ['#cGap', 'gap'], ['#cOp', 'opacity']]) {
   $(id).addEventListener('input', () => { saveGlobalCtl({ [k]: +$(id).value, preset: k === 'opacity' ? globalCtl().preset : 'custom' }); if (k !== 'opacity') for (const b of $('#cPreset').querySelectorAll('button')) b.setAttribute('aria-pressed', 'false'); });
 }
+$('#cLook').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; saveGlobalCtl({ look: b.dataset.v }); renderControls(); });
 $('#cHaptics').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; saveGlobalCtl({ haptics: b.dataset.v }); renderControls(); });
 $('#sVolume').addEventListener('input', () => { const s = settings(); s.volume = +$('#sVolume').value; saveSettings(s); });
+$('#coversOn').checked = settings().covers !== false;
+$('#coversOn').addEventListener('change', () => { const s = settings(); s.covers = $('#coversOn').checked; saveSettings(s); if (current) renderRoom(); });
 $('#padHide').addEventListener('change', () => { const s = settings(); s.padAutoHide = $('#padHide').checked; saveSettings(s); });
 function renderPadStatus() {
   const ps = gamepad.pads(), st = $('#padStatus');
@@ -973,7 +994,7 @@ addEventListener('gamepaddisconnected', () => { if ($('#setSheet').classList.con
 // ---------- start ----------
 function refreshAll() {
   renderFreeStrip(); renderContinue();
-  if (current) { renderFree(); renderGames(); renderGrid(); }
+  if (current) { renderFree(); renderGames(); renderGrid(); renderRoom(); }
   if (!$('#search').hidden) renderSearch();
 }
 addEventListener('hashchange', () => { const id = location.hash.slice(1); if (consoleById(id) && (!current || current.id !== id)) select(id, true); });

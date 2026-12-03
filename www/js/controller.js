@@ -14,7 +14,8 @@ const PRESETS = {
   fighting: { label: 'Fighting', scale: 1.12, stick: 1.08, gap: 3, grid: true },
   compact: { label: 'Compact', scale: 0.8, stick: 0.84, gap: 4 },
 };
-const DEFAULT_OPTS = { preset: 'large', scale: 1.22, stick: 1.18, gap: 10, opacity: 0.85, snap: true, haptics: 'on', grid: false };
+// look: 'real' draws the console's own controller layout where there is one (skins.js), 'simple' plain buttons
+const DEFAULT_OPTS = { preset: 'large', scale: 1.22, stick: 1.18, gap: 10, opacity: 0.85, snap: true, haptics: 'on', grid: false, look: 'real' };
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const DARK = /^#5a5f6b$/i;
 // sideways phones and tablets: the screen fills the middle and the controls float over its edges
@@ -87,6 +88,9 @@ function defaults(pad, W, H, orient, o) {
   return items;
 }
 
+// how big the touching part of a finger is, in px (0 where the device doesn't say)
+const contact = (e) => { const w = Math.max(e.width || 0, e.height || 0); return w > 2 && w < 160 ? w / 2 : 0; };
+
 // ---------- storage ----------
 const store = () => G.SALINK.store;
 function loadOpts(cid) {
@@ -94,7 +98,7 @@ function loadOpts(cid) {
   const g = Object.assign({}, DEFAULT_OPTS, s.ctl || {});
   return Object.assign(g, store().get('ctlopts:' + cid, {}));
 }
-const OPT_KEYS = ['preset', 'scale', 'stick', 'gap', 'opacity', 'snap', 'haptics', 'grid'];
+const OPT_KEYS = ['preset', 'scale', 'stick', 'gap', 'opacity', 'snap', 'haptics', 'grid', 'look'];
 function saveOpts(cid, o0, global) {
   const o = {}; for (const k of OPT_KEYS) if (o0[k] !== undefined) o[k] = o0[k];
   if (global) { const s = G.SALINK.settings(); s.ctl = { ...o }; G.SALINK.saveSettings(s); store().set('ctlopts:' + cid, {}); }
@@ -123,15 +127,23 @@ class Controller {
     if (!W || !H) return;
     const orient = this.orient;
     if (orient !== this.lastOrient) { this.items = null; this.lastOrient = orient; }
-    if (!this.items) {
+    if (!this.items || (!this.custom && !this.editing)) { // a default layout follows the area as it changes
       const saved = this.cid && store() ? store().get(layoutKey(this.cid, orient), null) : null;
       this.custom = !!(saved && saved.length);
-      this.items = this.custom ? saved : defaults(this.pad, W, H, orient, this.o);
+      if (this.custom) { this.items = saved; this.body = null; } else this.makeDefaults(W, H, orient);
     }
     this.render();
   }
+  // the console's real controller layout where skins.js has one and the player keeps the real look
+  skin() { const S = G.SALINK; return this.o.look !== 'simple' && S.SKINS ? S.SKINS[this.cid] || null : null; }
+  makeDefaults(W, H, orient) {
+    const sk = this.skin();
+    if (sk) { const r = G.SALINK.skinLayout(sk, W, H, orient, this.o, BASE); this.items = r.items; this.body = r.body; }
+    else { this.items = defaults(this.pad, W, H, orient, this.o); this.body = null; }
+  }
   // back to the factory layout and sizes (not stored until saveLayout)
   resetToDefault() { const keep = { cid: this.o.cid, orient: this.o.orient, onPress: this.o.onPress }; this.o = Object.assign({}, DEFAULT_OPTS, keep); this.custom = false; this.regenerate(); }
+  setLook(look) { this.o.look = look; this.custom = false; this.regenerate(); }
   // a custom layout is stored per console and per orientation; a default one clears the stored copy
   saveLayout() { store().set(layoutKey(this.cid, this.orient), this.custom ? this.items : null); }
   // throw away unsaved edits
@@ -142,6 +154,10 @@ class Controller {
     root.textContent = '';
     root.style.setProperty('--op', o.opacity);
     root.classList.toggle('editing', this.editing);
+    const look = (this.items.find((it) => it.look) || {}).look;
+    for (const c of [...root.classList]) if (c.startsWith('look-')) root.classList.remove(c);
+    if (look) root.classList.add('look-' + look);
+    if (this.body && !this.custom && G.SALINK.drawSkin) root.append(G.SALINK.drawSkin(this.body));
     if (this.editing && o.snap) root.append(el('div', 'grid'));
     this.els = new Map();
     for (const it of this.items) {
@@ -149,6 +165,7 @@ class Controller {
       if (it.t === 'dpad') {
         e = el('div', 'dpad'); e.append(el('i', 'arm v'), el('i', 'arm h'));
         for (const k of ['u', 'd', 'l', 'r']) e.append(el('i', 'hl ' + k));
+        if (look) for (const k of ['u', 'd', 'l', 'r']) e.append(el('i', 'tri ' + k));
         const d = BASE * o.stick * it.s / 2.3 * 2.3; e.style.width = e.style.height = d + 'px';
       } else if (it.t === 'stick') {
         e = el('div', 'stick'); e.append(el('i', 'knob'));
@@ -156,14 +173,20 @@ class Controller {
       } else if (it.role === 'face') {
         const d = BASE * o.scale * it.s;
         e = el('div', 'fb' + (DARK.test(it.c || '') ? ' dark' : ''), it.label);
-        e.style.cssText = `width:${d}px;height:${d}px;background:${it.c || '#5a5f6b'};font-size:${Math.round(d * 0.36)}px`;
+        e.style.cssText = `width:${d}px;height:${d}px;${it.look ? '' : `background:${it.c || '#5a5f6b'};`}font-size:${Math.round(d * 0.36)}px`;
       } else {
         e = el('div', it.role === 'shoulder' ? 'shb' : 'cb', it.label);
-        const sc = it.s * (it.role === 'shoulder' ? o.scale : Math.min(1.3, o.scale));
-        e.style.fontSize = Math.round(14 * Math.min(1.4, sc)) + 'px';
-        e.style.minWidth = Math.round((it.role === 'shoulder' ? 76 : 70) * sc) + 'px';
-        e.style.height = Math.round((it.role === 'shoulder' ? 40 : 34) * sc) + 'px';
+        if (it.w) { // real-layout pills: their own size and slant
+          e.style.cssText = `width:${Math.round(it.w)}px;height:${Math.round(it.h)}px;min-width:0;padding:0;font-size:${Math.round(Math.min(15, it.h * 0.45))}px`;
+          if (it.rot) e.style.setProperty('--rot', it.rot + 'deg');
+        } else {
+          const sc = it.s * (it.role === 'shoulder' ? o.scale : Math.min(1.3, o.scale));
+          e.style.fontSize = Math.round(14 * Math.min(1.4, sc)) + 'px';
+          e.style.minWidth = Math.round((it.role === 'shoulder' ? 76 : 70) * sc) + 'px';
+          e.style.height = Math.round((it.role === 'shoulder' ? 40 : 34) * sc) + 'px';
+        }
       }
+      if (it.look && it.c && it.role === 'face') e.style.setProperty('--bc', it.c);
       e.dataset.k = it.k; if (it.i != null) e.dataset.i = it.i;
       e.style.left = it.x * W + 'px'; e.style.top = it.y * H + 'px';
       e.classList.add('item'); if (this.sel === it.k) e.classList.add('sel');
@@ -218,6 +241,7 @@ class Controller {
     e.preventDefault();
     try { this.root.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const p = { kind: h.it.t === 'btn' ? (h.it.role === 'face' ? 'face' : 'btn') : h.it.t, k: h.it.k };
+    p.cr = contact(e);
     p.set = this.eval(p, e.clientX, e.clientY);
     this.ptrs.set(e.pointerId, p); this.apply();
     if (this.o.onFirstTouch) this.o.onFirstTouch();
@@ -234,7 +258,7 @@ class Controller {
       return;
     }
     const p = this.ptrs.get(e.pointerId); if (!p) return;
-    e.preventDefault(); p.set = this.eval(p, e.clientX, e.clientY); this.apply();
+    e.preventDefault(); p.cr = contact(e) || p.cr; p.set = this.eval(p, e.clientX, e.clientY); this.apply();
   }
   up(e) {
     if (this.drag && this.drag.id === e.pointerId) { this.drag = null; if (this.onChange) this.onChange(); return; }
@@ -267,6 +291,8 @@ class Controller {
       const d = this.rects().filter((r) => r.it.role === 'face').map((r) => ({ r, n: Math.hypot(x - r.cx, y - r.cy) / r.r })).sort((a, b) => a.n - b.n);
       if (d[0] && d[0].n <= 1.35) out[d[0].r.it.i] = 1;
       if (d[1] && d[1].n <= 1.65 && d[1].n - d[0].n < 0.34) out[d[1].r.it.i] = 1;
+      // a thumb laid flat across two buttons presses both, as on a real pad: the touch's own size counts
+      if (p.cr > 10 && d[0] && out[d[0].r.it.i]) for (const q of d.slice(1)) if (Math.hypot(x - q.r.cx, y - q.r.cy) <= q.r.r + p.cr * 0.55) out[q.r.it.i] = 1;
       return out;
     }
     const h = this.hit(x, y);
@@ -291,6 +317,9 @@ class Controller {
     const s = this.state;
     for (const b of this.root.querySelectorAll('[data-i]')) b.classList.toggle('on', (s.get(+b.dataset.i) || 0) > 0);
     for (const [k, on] of [['u', s.get(4)], ['d', s.get(5)], ['l', s.get(6)], ['r', s.get(7)]]) for (const e of this.root.querySelectorAll('.dpad .hl.' + k)) e.classList.toggle('on', !!on);
+    // the D-pad rocks toward the direction held, like the real cross pivoting on its centre
+    const tx = (s.get(7) ? 1 : 0) - (s.get(6) ? 1 : 0), ty = (s.get(4) ? 1 : 0) - (s.get(5) ? 1 : 0);
+    for (const e of this.root.querySelectorAll('.dpad')) { e.style.setProperty('--tx', tx * 9 + 'deg'); e.style.setProperty('--ty', ty * 9 + 'deg'); }
     let sp = null; for (const p of this.ptrs.values()) if (p.kind === 'stick') sp = p;
     for (const k of this.root.querySelectorAll('.stick .knob')) k.style.transform = sp ? `translate(${(sp.kx || 0) * 34}%, ${(sp.ky || 0) * 34}%)` : '';
   }
@@ -303,10 +332,10 @@ class Controller {
   applyPreset(name) {
     const p = PRESETS[name]; if (!p) return;
     Object.assign(this.o, { preset: name, scale: p.scale, stick: p.stick, gap: p.gap, grid: !!p.grid });
-    this.items = defaults(this.pad, this.root.clientWidth, this.root.clientHeight, this.orient, this.o);
-    this.custom = true; this.render();
+    this.makeDefaults(this.root.clientWidth, this.root.clientHeight, this.orient);
+    this.custom = !this.body; this.render();
   }
-  regenerate() { this.items = defaults(this.pad, this.root.clientWidth, this.root.clientHeight, this.orient, this.o); this.render(); }
+  regenerate() { this.makeDefaults(this.root.clientWidth, this.root.clientHeight, this.orient); this.render(); }
 }
 G.SALINK = Object.assign(G.SALINK || {}, { Controller, CTL_PRESETS: PRESETS, CTL_DEFAULTS: DEFAULT_OPTS, OVERLAY_MQ, loadCtlOpts: loadOpts, saveCtlOpts: saveOpts });
 })(typeof window !== 'undefined' ? window : globalThis);

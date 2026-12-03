@@ -361,10 +361,17 @@ public class SaLinkOsPlugin extends Plugin {
             call.reject("Couldn’t finish copying the game: " + e.getMessage());
         }
     }
+    /** Deletes a folder of the app's own. A link (an unpacked archive can hold one) is removed, never followed:
+     *  following it could delete the player's own files outside the app. */
     private static void deleteTree(File f) {
-        File[] list = f.listFiles();
-        if (list != null) for (File c : list) deleteTree(c);
+        if (!isLink(f)) {
+            File[] list = f.listFiles();
+            if (list != null) for (File c : list) deleteTree(c);
+        }
         f.delete();
+    }
+    private static boolean isLink(File f) {
+        try { return android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode); } catch (Exception e) { return false; }
     }
 
     /** Removes a game's saved states, for when the game is removed. */

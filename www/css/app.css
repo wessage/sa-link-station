@@ -65,6 +65,34 @@ input[type=range]{width:100%;accent-color:var(--sun);height:32px}
 .stick{border-radius:50%;background:radial-gradient(circle,#2a2d34 0 55%,#202228 56%);box-shadow:inset 0 3px 8px #000}
 .stick .knob{position:absolute;left:27%;top:27%;width:46%;height:46%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#6a707c,#454a55);box-shadow:0 4px 0 rgba(0,0,0,.4)}
 .ctl .zone{position:absolute;border-radius:40px}
+/* real-layout controllers (skins.js): the body is drawn underneath, the controls sit on it */
+.ctl .body{position:absolute;left:0;top:0;pointer-events:none;opacity:var(--op,.85);overflow:visible}
+.ctl[class*=look-] .zone{display:none}
+.ctl[class*=look-] .dpad{background:none;box-shadow:none;transform:translate(-50%,-50%) perspective(420px) rotateX(var(--ty,0deg)) rotateY(var(--tx,0deg));transition:transform 45ms ease-out}
+.ctl[class*=look-] .dpad .arm{background:linear-gradient(#2b313b,#12161c);border-radius:5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 4px 0 rgba(0,0,0,.55)}
+.ctl[class*=look-] .dpad .v{left:33.5%;width:33%;top:0;height:100%}
+.ctl[class*=look-] .dpad .h{top:33.5%;height:33%;left:0;width:100%}
+.ctl[class*=look-] .dpad::after{content:"";position:absolute;left:50%;top:50%;width:17%;height:17%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 50% 40%,#232931,#0c0f13);box-shadow:inset 0 1px 2px rgba(0,0,0,.7)}
+.ctl[class*=look-] .dpad .hl{width:33%;height:33%;border-radius:4px;background:rgba(255,255,255,.16)}
+.ctl[class*=look-] .dpad .hl.u{left:33.5%;top:0}.ctl[class*=look-] .dpad .hl.d{left:33.5%;bottom:0}.ctl[class*=look-] .dpad .hl.l{top:33.5%;left:0}.ctl[class*=look-] .dpad .hl.r{top:33.5%;right:0}
+.ctl[class*=look-] .dpad .hl.on{opacity:1}
+.dpad .tri{position:absolute;width:0;height:0;border:6px solid transparent;opacity:.55}
+.dpad .tri.u{left:50%;top:7%;transform:translateX(-50%);border-bottom-color:#8a95a5;border-top-width:0}
+.dpad .tri.d{left:50%;bottom:7%;transform:translateX(-50%);border-top-color:#8a95a5;border-bottom-width:0}
+.dpad .tri.l{top:50%;left:7%;transform:translateY(-50%);border-right-color:#8a95a5;border-left-width:0}
+.dpad .tri.r{top:50%;right:7%;transform:translateY(-50%);border-left-color:#8a95a5;border-right-width:0}
+/* 8-bit era: concave coral buttons, letters printed on the body below them */
+.ctl.look-nes .fb{background:radial-gradient(circle at 50% 36%,#ff9a7d,#ff7a59 52%,#d4563a);color:transparent;box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -4px 7px rgba(0,0,0,.28),inset 0 2px 0 rgba(255,255,255,.35)}
+/* 16-bit era: convex buttons in their own colours with the letter on top */
+.ctl.look-snes .fb{background:radial-gradient(circle at 42% 32%,rgba(255,255,255,.55),transparent 42%),var(--bc,#5a5f6b);color:rgba(20,22,30,.78);box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -3px 0 rgba(0,0,0,.22)}
+.ctl[class*=look-] .fb .sub{color:#fff;text-shadow:0 1px 2px #000}
+.ctl[class*=look-] .fb.on{transform:translate(-50%,-46%) scale(.94);box-shadow:0 1px 0 rgba(0,0,0,.55),inset 0 3px 9px rgba(0,0,0,.38);filter:brightness(.92)}
+.ctl[class*=look-] .cb{border-radius:999px;background:linear-gradient(#2c333d,#14181e);color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 3px 0 rgba(0,0,0,.55);transform:translate(-50%,-50%) rotate(var(--rot,0deg))}
+.ctl[class*=look-] .cb.on{background:linear-gradient(#3a434f,#1d2229);color:transparent;transform:translate(-50%,-44%) rotate(var(--rot,0deg));box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
+.ctl[class*=look-] .cb .sub,.ctl[class*=look-] .shb .sub{color:var(--ink)}
+.ctl.look-snes .shb{background:linear-gradient(#5f5a86,#38354f);color:#ece8ff;border-radius:20px 20px 7px 7px;box-shadow:inset 0 2px 0 rgba(255,255,255,.18),0 4px 0 rgba(0,0,0,.45)}
+.ctl.look-snes .shb.on{background:linear-gradient(#77729f,#4a4669);color:#fff}
+@media (prefers-reduced-motion:reduce){.ctl[class*=look-] .dpad{transition:none}}
 
 /* ---------- see-through cards (Style > Card see-through) ---------- */
 .glass{background:var(--panel);background:color-mix(in srgb,var(--panel) calc(100% - var(--cards-pct,0%)),transparent);-webkit-backdrop-filter:blur(calc(var(--cards,0) * 18px));backdrop-filter:blur(calc(var(--cards,0) * 18px))}

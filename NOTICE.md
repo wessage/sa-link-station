@@ -16,6 +16,17 @@ shells (`android-src/`, `electron/`), the built-in Genesis engine (`www/js/nativ
 No license is granted to use them. Copies or changed versions of this software must not use these names,
 the logo or the icons, and must not suggest they come from or are approved by SA LINK STATION.
 
+The consoles, TVs, cartridges and controllers drawn in the app are SA LINK STATION's own designs. Console
+and game names are used only to say which games a part of the app is for; they belong to their owners, who
+have nothing to do with this app.
+
+## Game covers
+
+Cartridge labels in the game room show covers that the app downloads, on the player's device, from the
+[libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection, matched by the
+game's file name. No covers are included in this software or its repository. Covers belong to their
+publishers. Players can turn downloading off in Style.
+
 ## License
 
 SA LINK STATION is distributed together with emulators released under the GNU General Public License

@@ -9,13 +9,18 @@ function open() {
   dbp = new Promise((res) => {
     try {
       const r = indexedDB.open('salink', 1);
+      // a later version adds stores; it never deletes one, so games and saves carry over every update
       r.onupgradeneeded = () => {
-        const d = r.result;
-        d.createObjectStore('games', { keyPath: 'id' });
-        d.createObjectStore('files', { keyPath: 'key' });
-        d.createObjectStore('saves');
+        const d = r.result, has = (n) => d.objectStoreNames.contains(n);
+        if (!has('games')) d.createObjectStore('games', { keyPath: 'id' });
+        if (!has('files')) d.createObjectStore('files', { keyPath: 'key' });
+        if (!has('saves')) d.createObjectStore('saves');
       };
-      r.onsuccess = () => res(r.result);
+      r.onsuccess = () => {
+        // ask the browser not to clear games and saves when the device runs low on space
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch (e) { /* not offered */ }
+        res(r.result);
+      };
       r.onerror = () => res(null);
       r.onblocked = () => res(null);
     } catch (e) { res(null); }
