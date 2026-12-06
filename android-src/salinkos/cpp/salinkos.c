@@ -527,6 +527,9 @@ static size_t audio_batch(const int16_t *data, size_t frames) { audio_push(data,
 #define PORTS 4
 #define TURBO 32
 static volatile int16_t pad[PORTS][48];
+/* buttons pressed since the game last ran, so a tap that's down and up again between two frames still
+ * counts: each frame sees them pressed at least once (latch_now) */
+static uint32_t latch[PORTS], latch_now[PORTS];
 static volatile bool paused;
 static volatile int fast;
 static unsigned frame_no;
@@ -539,7 +542,7 @@ static void input_poll(void) {}
 static bool held(unsigned port, unsigned id) {
    if (id >= 16 || port >= PORTS) return false;
    if ((int)port == ai_port) return (ai_buttons >> id) & 1;
-   return pad[port][id] || (pad[port][TURBO + id] && frame_no % 6 < 3);
+   return pad[port][id] || ((latch_now[port] >> id) & 1) || (pad[port][TURBO + id] && frame_no % 6 < 3);
 }
 static uint16_t buttons_of(unsigned port) {
    uint16_t m = 0;
@@ -569,6 +572,7 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 /* once a frame, before the game runs: turbo's clock, and the buddy's buttons */
 static void before_frame(void) {
    frame_no++;
+   for (int p = 0; p < PORTS; p++) latch_now[p] = __atomic_exchange_n(&latch[p], 0u, __ATOMIC_ACQ_REL);
    if (ai_change) {
       ai_change = false;
       ai_port = ai_want_port;
@@ -851,7 +855,7 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
    }
    core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
    core.set_controller_port_device(1, RETRO_DEVICE_JOYPAD); /* a second player: a friend's controller, or the buddy */
-   memset((void *)pad, 0, sizeof pad);
+   memset((void *)pad, 0, sizeof pad); memset(latch, 0, sizeof latch); memset(latch_now, 0, sizeof latch_now);
    ai_reset_req = true;
    memset(&av, 0, sizeof av);
    core.get_system_av_info(&av);
@@ -963,6 +967,7 @@ JNIEXPORT void JNICALL JNI(nativeInput)(JNIEnv *env, jclass cls, jint port, jint
    (void)env; (void)cls;
    if (port < 0 || port >= PORTS || id < 0 || id >= 48) return;
    pad[port][id] = (int16_t)(value > 32767 ? 32767 : value < 0 ? 0 : value);
+   if (id < 16 && value > 0) __atomic_fetch_or(&latch[port], 1u << id, __ATOMIC_ACQ_REL);
 }
 /* the buddy plays port (1–3) with these jump and fire buttons; port 0 turns it off */
 JNIEXPORT void JNICALL JNI(nativeAi)(JNIEnv *env, jclass cls, jint port, jint jump, jint fire) {

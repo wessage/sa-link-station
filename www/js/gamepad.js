@@ -22,17 +22,13 @@ function getMap(con) {
 }
 function setButton(id, btn) { const m = store().get('padmap', {}); m[id] = btn; store().set('padmap', m); }
 function resetMap() { store().set('padmap', {}); }
-// EmulatorJS gives each controller the next free player as it connects; every player gets the same
-// buttons (the keyboard only plays player 1), so a second pad plays player 2 and never player 1 as well
-function ejsControls(con) {
-  const m = getMap(con), out = {};
-  for (let n = 0; n < 4; n++) {
-    const c = {};
-    for (let i = 0; i < 24; i++) c[i] = { value: n === 0 ? KEYS[i] || '' : '', value2: i >= 16 ? AXES[i] : (m[i] != null ? m[i] : '') };
-    if (n === 0) { c[24] = { value: '1' }; c[25] = { value: '2' }; c[26] = { value: '3' }; c[27] = {}; c[28] = {}; c[29] = {}; }
-    out[n] = c;
-  }
-  return out;
+// EmulatorJS gets the keyboard for player 1 only: controllers are read by pads.js (each its own player,
+// given out in the order they're first pressed), so EmulatorJS mustn't act on them as well
+function ejsControls() {
+  const p0 = {};
+  for (let i = 0; i < 24; i++) p0[i] = { value: KEYS[i] || '', value2: '' };
+  p0[24] = { value: '1' }; p0[25] = { value: '2' }; p0[26] = { value: '3' }; p0[27] = {}; p0[28] = {}; p0[29] = {};
+  return { 0: p0, 1: {}, 2: {}, 3: {} };
 }
 function pads() { try { return navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : []; } catch (e) { return []; } }
 // wait for the next newly pressed button on any pad

@@ -69,7 +69,7 @@ function ejsEngine() {
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
         EJS_Buttons: { playPause: false, restart: false, mute: false, settings: false, fullscreen: false, saveState: false, loadState: false, screenRecord: false,
           gamepad: false, cheat: false, volume: false, saveSavFiles: false, loadSavFiles: false, quickSave: false, quickLoad: false, screenshot: false, cacheManager: false, exitEmulation: false },
-        EJS_defaultControls: gamepad.ejsControls(con), // every player's pad buttons (Controls > Game controller)
+        EJS_defaultControls: gamepad.ejsControls(), // the keyboard; controllers are pads.js's
         EJS_defaultOptions: startOptions(), // filter, rotation and emulator settings from the Display sheet
         EJS_onGameStart: () => { this.ready = true; useOurControls(); hideEjsChrome(); onReady(); },
       });
@@ -101,15 +101,77 @@ function ejsEngine() {
     setVolume(v) { try { window.EJS_emulator && window.EJS_emulator.setVolume && window.EJS_emulator.setVolume(v); } catch (e) { /* ignore */ } },
   };
 }
-// EmulatorJS keeps the controls it last saved for each emulator and puts them back over ours when a game
-// starts; ours win (each player's pad, the console's button layout)
+// EmulatorJS keeps the controls it last saved for each emulator and puts them back when a game starts:
+// keep its keyboard keys, take the controllers away from it (pads.js reads them), and start reading them
+let pads = null;
 function useOurControls() {
+  const em = window.EJS_emulator;
   try {
-    const em = window.EJS_emulator; if (!em) return;
-    em.controls = gamepad.ejsControls(con);
-    if (em.checkGamepadInputs) em.checkGamepadInputs();
+    for (let n = 0; n < 4; n++) { const c = em && em.controls && em.controls[n]; if (c) for (const k in c) if (c[k]) c[k].value2 = ''; }
   } catch (e) { console.warn(e); }
+  try {
+    const gmx = em.gameManager, raw = gmx.simulateInput.bind(gmx);
+    if (!gmx.__salink) {
+      gmx.__salink = true;
+      // every input passes here (keyboard, touch, controllers): the computer player follows player 1's
+      gmx.simulateInput = (player, id, value) => { if (pads) pads.observe(player, id, value); return raw(player, id, value); };
+    }
+    if (pads) pads.stop();
+    pads = new S.WebPads({
+      con,
+      send: (player, id, value) => gmx.simulateInput(player, id, value),
+      frame: () => gmx.functions.getFrameNum(),
+      onEvent: padEvent,
+    });
+    pads.start();
+    if (store.get(aiKey(), false)) { if (pads.setAi(true)) toast('The computer is player 2 (Players to turn it off)'); }
+    renderPlayers();
+  } catch (e) { console.warn('controllers', e); }
 }
+const aiKey = () => 'ai:' + (game ? game.id : con.id);
+function padEvent(type, d) {
+  if (type === 'joined') toast(`${d.name} is player ${d.player}`);
+  else if (type === 'left') toast(`Player ${d.player}’s ${d.name.toLowerCase()} disconnected`);
+  else if (type === 'twin') toast(`${d.name} is the same controller as player ${d.of}, seen twice (Steam does this), so it's ignored`);
+  else if (type === 'ai-off') { store.set(aiKey(), false); toast('A controller joined as player 2, so the computer stopped playing'); }
+  renderPlayers();
+}
+// ---------- the Players sheet ----------
+function renderPlayers() {
+  const box = $('#plList'); if (!box) return;
+  box.textContent = '';
+  const list = pads ? pads.list() : [], ai = !!(pads && pads.ai);
+  const rows = Math.max(2, ...list.map((p) => p.player));
+  for (let n = 1; n <= rows; n++) {
+    const names = list.filter((p) => p.player === n).map((p) => p.name);
+    if (n === 1 && !$('#padwrap').hidden) names.unshift('touch controls');
+    if (n === 1) names.push('keyboard');
+    let text = names.length ? names.join(', ') : 'nobody';
+    const badge = document.createElement('b'); badge.textContent = n;
+    if (n === 2 && ai && !list.some((p) => p.player === 2)) { text = 'the computer'; badge.className = 'cpu'; }
+    const r = document.createElement('div'); r.className = 'plrow';
+    const sp = document.createElement('span'); sp.textContent = `Player ${n}: ${text}`;
+    r.append(badge, sp); box.append(r);
+  }
+  $('#plAi').setAttribute('aria-pressed', String(ai));
+  $('#plAi').disabled = !pads;
+  $('#plJoin').hidden = !ai;
+  $('#plSwap').hidden = !list.length;
+  $('#plHint').textContent = !pads ? 'Players and the computer player work once the game has started.'
+    : ai ? 'The computer copies what you do a moment later and fires along with you. If player 2 doesn’t appear, the game may need player 2 to press Start.'
+      : 'Each controller is the next player, in the order you first press a button on it, whichever connected first.';
+}
+$('#plAi').addEventListener('click', () => {
+  if (!pads) return;
+  const on = !pads.ai;
+  if (on && !pads.setAi(true)) { toast('Player 2 already has a controller. Unplug it, or swap players, to let the computer play.'); return; }
+  if (!on) pads.setAi(false);
+  store.set(aiKey(), on);
+  toast(on ? 'The computer is player 2 now' : 'The computer stopped playing');
+  renderPlayers();
+});
+$('#plJoin').addEventListener('click', () => { if (pads) { pads.aiJoin(); closeSheet(); toast('Player 2 pressed Start'); } });
+$('#plSwap').addEventListener('click', () => { if (pads) { pads.swap(); toast('Players 1 and 2 swapped controllers'); renderPlayers(); } });
 function hideEjsChrome() {
   for (const n of document.querySelectorAll('#game [class*="virtualGamepad"], #game [class*="ejs_menu_bar"]')) n.style.display = 'none';
 }
@@ -504,7 +566,11 @@ async function renderSlots() {
   }
 }
 const openSheet = () => { if (!game) return; renderSlots(); $('#slotSheet').classList.add('open'); $('#scrim').classList.add('on'); };
-const closeSheet = () => { $('#slotSheet').classList.remove('open'); $('#scrim').classList.remove('on'); };
+const closeSheet = () => { $('#slotSheet').classList.remove('open'); $('#playersSheet').classList.remove('open'); $('#scrim').classList.remove('on'); };
+const openPlayers = () => { closeSheet(); renderPlayers(); $('#playersSheet').classList.add('open'); $('#scrim').classList.add('on'); };
+$('#playersBtn').addEventListener('click', openPlayers);
+$('#playersBtn2').addEventListener('click', openPlayers);
+$('#playersClose').addEventListener('click', closeSheet);
 function setPaused(p) {
   if (!engine || paused === p) return;
   paused = p; engine.pause(paused);
