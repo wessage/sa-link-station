@@ -215,6 +215,21 @@ function draw(body) {
     if (body.shape === 'capsule') svg.append(svgEl('ellipse', { cx: pod.cx, cy: pod.cy, rx, ry: pod.r, fill, stroke: p.edge, 'stroke-width': 1.5 }));
     else svg.append(svgEl('rect', { x: pod.cx - rx, y: pod.cy - pod.r, width: 2 * rx, height: 2 * pod.r, rx: pod.r * 0.32, fill, stroke: p.edge, 'stroke-width': 1.5 }));
   }
+  // sockets: a dark recess under each control with a light lip on its lower edge
+  for (const k of body.sockets || []) {
+    const lip = { fill: 'none', stroke: 'rgba(255,255,255,.12)', 'stroke-width': 1.5 };
+    if (k.kind === 'circle') {
+      svg.append(svgEl('circle', { cx: k.cx, cy: k.cy + 1.5, r: k.r + 4, ...lip }));
+      svg.append(svgEl('circle', { cx: k.cx, cy: k.cy, r: k.r + 3.5, fill: `url(#${id}w)` }));
+    } else if (k.kind === 'pill') {
+      const w = k.w + 8, h = k.h + 8, a = { transform: `rotate(${k.rot} ${k.cx} ${k.cy})` };
+      svg.append(svgEl('rect', { x: k.cx - w / 2, y: k.cy - h / 2 + 1.5, width: w, height: h, rx: h / 2, ...lip, ...a }));
+      svg.append(svgEl('rect', { x: k.cx - w / 2, y: k.cy - h / 2, width: w, height: h, rx: h / 2, fill: 'rgba(0,0,0,.5)', ...a }));
+    } else if (k.kind === 'cross') {
+      const arm = k.s * 0.36, len = k.s + 6;
+      for (const [w, h] of [[arm, len], [len, arm]]) svg.append(svgEl('rect', { x: k.cx - w / 2, y: k.cy - h / 2, width: w, height: h, rx: 6, fill: 'rgba(0,0,0,.55)' }));
+    }
+  }
   for (const k of body.marks || []) {
     const t = svgEl('text', { x: k.x, y: k.y, 'text-anchor': 'middle', fill: k.big ? p.ink : p.text, 'font-family': 'Chakra Petch, sans-serif', 'font-weight': 700, 'font-size': k.big ? 15 : 10, 'letter-spacing': k.big ? 0 : 1.5 }, k.t);
     if (k.rot) t.setAttribute('transform', `rotate(${k.rot} ${k.x} ${k.y})`);

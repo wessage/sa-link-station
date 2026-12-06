@@ -69,9 +69,9 @@ function ejsEngine() {
         EJS_startButtonName: 'Tap to start', EJS_alignStartButton: 'center',
         EJS_Buttons: { playPause: false, restart: false, mute: false, settings: false, fullscreen: false, saveState: false, loadState: false, screenRecord: false,
           gamepad: false, cheat: false, volume: false, saveSavFiles: false, loadSavFiles: false, quickSave: false, quickLoad: false, screenshot: false, cacheManager: false, exitEmulation: false },
-        EJS_defaultControls: gamepad.ejsControls(), // the mapping from Controls > Game controller
+        EJS_defaultControls: gamepad.ejsControls(con), // every player's pad buttons (Controls > Game controller)
         EJS_defaultOptions: startOptions(), // filter, rotation and emulator settings from the Display sheet
-        EJS_onGameStart: () => { this.ready = true; hideEjsChrome(); onReady(); },
+        EJS_onGameStart: () => { this.ready = true; useOurControls(); hideEjsChrome(); onReady(); },
       });
       if (biosBlob) window.EJS_biosUrl = URL.createObjectURL(biosBlob);
       coreWatch();
@@ -100,6 +100,15 @@ function ejsEngine() {
     flush() { call((g) => g.saveSaveFiles && g.saveSaveFiles()); },
     setVolume(v) { try { window.EJS_emulator && window.EJS_emulator.setVolume && window.EJS_emulator.setVolume(v); } catch (e) { /* ignore */ } },
   };
+}
+// EmulatorJS keeps the controls it last saved for each emulator and puts them back over ours when a game
+// starts; ours win (each player's pad, the console's button layout)
+function useOurControls() {
+  try {
+    const em = window.EJS_emulator; if (!em) return;
+    em.controls = gamepad.ejsControls(con);
+    if (em.checkGamepadInputs) em.checkGamepadInputs();
+  } catch (e) { console.warn(e); }
 }
 function hideEjsChrome() {
   for (const n of document.querySelectorAll('#game [class*="virtualGamepad"], #game [class*="ejs_menu_bar"]')) n.style.display = 'none';
@@ -159,7 +168,7 @@ function nativeEngine() {
   }
   function pollPads() { // physical controller, through the mapping in Controls > Game controller
     padBits = 0;
-    for (const id of gamepad.readRetroPad()) if (MAP[id] !== undefined) padBits |= 1 << MAP[id];
+    for (const id of gamepad.readRetroPad(con)) if (MAP[id] !== undefined) padBits |= 1 << MAP[id];
   }
   function loop(t) {
     if (!running) return;

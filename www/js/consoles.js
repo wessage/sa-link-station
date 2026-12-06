@@ -181,5 +181,26 @@ const shelf = () => {
   const added = st.added || [], hidden = st.hidden || [];
   return ALL.filter((c) => (c.extra ? added.includes(c.id) : !hidden.includes(c.id)));
 };
-G.SALINK = Object.assign(G.SALINK || {}, { CONSOLES, EXTRA, ALL_CONSOLES: ALL, shelfConsoles: shelf, consoleById: (id) => byId[id] });
+// Physical controllers (PS5, Xbox, Switch and the rest) on this console. A button is named by the spot it
+// sits in, as the RetroPad button in that spot: 0 the bottom face button (✕ / A), 8 the right one (○ / B),
+// 1 the left one (□ / X), 9 the top one (△ / Y). roles[spot] is the console button it presses; 32 + n is
+// button n with turbo (held, it presses again and again). Most consoles keep the spots as they are: a
+// SNES pad's buttons sit where a PlayStation's do. Two-button Nintendo-style pads (B left, A right) jump
+// with the bottom button: ✕ / A is A, ○ / B is B, □ / X is B with turbo and △ / Y is A with turbo.
+// jump and fire: the buttons the computer player (player 2) uses on its own.
+function padProfile(con) {
+  const pad = (con && con.pad) || {}, face = pad.face || [];
+  const has = (i, t) => face.some((b) => b.i === i && (t == null || b.t === t));
+  const roles = Array.from({ length: 16 }, (_, i) => i);
+  const nesStyle = has(0, 'B') && has(8, 'A') && !has(1) && !has(9);
+  let jump = 0, fire = 1;
+  if (nesStyle) { roles[0] = 8; roles[8] = 0; roles[1] = 32; roles[9] = 40; jump = 8; fire = 0; }
+  else if (face.length === 2 || has(8, 'C')) { jump = 8; fire = 0; }
+  if (con && con.keyboard) { jump = 4; fire = 0; }
+  // the left stick works the d-pad too, except where the console's own controller had sticks
+  const sticks = (pad.left || []).includes('stick') || ['psx', 'psp', 'n64', 'segaSaturn'].includes(con && con.id);
+  return { roles, stickDpad: !sticks, jump, fire, nesStyle };
+}
+
+G.SALINK = Object.assign(G.SALINK || {}, { CONSOLES, EXTRA, ALL_CONSOLES: ALL, shelfConsoles: shelf, consoleById: (id) => byId[id], padProfile });
 })(typeof window !== 'undefined' ? window : globalThis);

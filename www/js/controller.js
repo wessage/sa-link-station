@@ -89,18 +89,18 @@ function defaults(pad, W, H, orient, o) {
 }
 
 // the two neighbouring face buttons a touch at x, y is between, if it's in the zone that presses both.
-// d: face buttons sorted by distance, n = distance in radii. Holding both widens the zone (no flicker).
+// d: face buttons sorted by distance, n = distance in radii. The zone is the gap between the two buttons
+// and the outer edge of each; once both are down it widens a little (no flicker), but a thumb that moves
+// onto one button (inside 70% of its radius) lets go of the other at once.
 function pairAt(x, y, d, holding) {
   if (!d[1]) return null;
   const A = d[0].r, B = d[1].r, dx = B.cx - A.cx, dy = B.cy - A.cy, dist = Math.hypot(dx, dy);
   if (dist > (A.r + B.r) * 1.9) return null; // not neighbours
   const t = ((x - A.cx) * dx + (y - A.cy) * dy) / (dist * dist);
   const perp = Math.abs((x - A.cx) * dy - (y - A.cy) * dx) / dist;
-  const inner = holding ? 0.5 : 0.75, wide = Math.min(A.r, B.r) * (holding ? 1.1 : 0.85);
+  const inner = holding ? 0.7 : 0.85, wide = Math.min(A.r, B.r) * (holding ? 0.95 : 0.8);
   return t > 0 && t < 1 && perp < wide && d[0].n > inner && d[1].n > inner ? [A, B] : null;
 }
-// how big the touching part of a finger is, in px (0 where the device doesn't say)
-const contact = (e) => { const w = Math.max(e.width || 0, e.height || 0); return w > 2 && w < 160 ? w / 2 : 0; };
 
 // ---------- storage ----------
 const store = () => G.SALINK.store;
@@ -126,6 +126,24 @@ class Controller {
     root.addEventListener('pointerdown', (e) => this.down(e), { passive: false });
     root.addEventListener('pointermove', (e) => this.move(e), { passive: false });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(t, (e) => this.up(e));
+    // Safety nets, so a button can't stay down with no finger on it: a lift the controller didn't see
+    // (another layer took it, the finger left the screen's edge) still lets go; when no finger is on the
+    // screen at all, everything lets go; and leaving the app lets go too.
+    addEventListener('pointerup', (e) => this.up(e), true);
+    addEventListener('pointercancel', (e) => this.up(e), true);
+    const lifted = (e) => {
+      if (!this.ptrs.size) return;
+      if (!e.touches.length) { this.release(); return; }
+      // fingers still down: keep only the presses a finger is still near
+      const near = (p) => Array.from(e.touches).some((t) => Math.hypot(t.clientX - p.x, t.clientY - p.y) < 60);
+      let gone = false;
+      for (const [id, p] of this.ptrs) if (!near(p)) { this.ptrs.delete(id); gone = true; }
+      if (gone) this.apply();
+    };
+    addEventListener('touchend', lifted, { passive: true, capture: true });
+    addEventListener('touchcancel', lifted, { passive: true, capture: true });
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     root.addEventListener('contextmenu', (e) => e.preventDefault());
     this.ro = new ResizeObserver(() => this.layoutNow()); this.ro.observe(root);
     this.layoutNow();
@@ -232,15 +250,25 @@ class Controller {
       }
       body = S.skinBodyAround(sk, boxes, this.root.clientWidth, this.root.clientHeight, this.orient);
     }
+    // each control sits in a socket in the body, so a pressed button goes down into it
+    const sockets = [];
+    for (const it of this.items) {
+      const e = this.els.get(it.k); if (!e) continue;
+      const cx = e.offsetLeft, cy = e.offsetTop, w = e.offsetWidth, h = e.offsetHeight;
+      if (it.t === 'dpad') sockets.push({ kind: 'cross', cx, cy, s: w });
+      else if (it.t === 'btn' && it.role === 'face') sockets.push({ kind: 'circle', cx, cy, r: Math.max(w, h) / 2 });
+      else if (it.t === 'btn' && it.role === 'center') sockets.push({ kind: 'pill', cx, cy, w, h, rot: parseFloat(e.style.getPropertyValue('--rot')) || 0 });
+    }
+    body = Object.assign({}, body, { sockets });
     const old = this.root.querySelector(':scope > svg.body'); if (old) old.remove();
     this.root.prepend(S.drawSkin(body));
   }
-  rects() { // live centres for hit testing
-    const out = [];
+  rects() { // centres for hit testing: where each control rests, not where a pressed one has sunk or tilted to
+    const out = [], rr = this.root.getBoundingClientRect();
     for (const it of this.items) {
       const e = this.els.get(it.k); if (!e) continue;
-      const r = e.getBoundingClientRect();
-      out.push({ it, cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: Math.max(r.width, r.height) / 2, w: r.width, h: r.height, el: e });
+      const w = e.offsetWidth, h = e.offsetHeight;
+      out.push({ it, cx: rr.left + e.offsetLeft, cy: rr.top + e.offsetTop, r: Math.max(w, h) / 2, w, h, el: e });
     }
     return out;
   }
@@ -277,7 +305,7 @@ class Controller {
     e.preventDefault();
     try { this.root.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const p = { kind: h.it.t === 'btn' ? (h.it.role === 'face' ? 'face' : 'btn') : h.it.t, k: h.it.k };
-    p.cr = contact(e); p.both = false;
+    p.both = false; p.x = e.clientX; p.y = e.clientY;
     p.set = this.eval(p, e.clientX, e.clientY);
     this.ptrs.set(e.pointerId, p); this.apply();
     if (this.o.onFirstTouch) this.o.onFirstTouch();
@@ -294,7 +322,7 @@ class Controller {
       return;
     }
     const p = this.ptrs.get(e.pointerId); if (!p) return;
-    e.preventDefault(); p.cr = Math.max(contact(e), (p.cr || 0) * 0.85); p.set = this.eval(p, e.clientX, e.clientY); this.apply();
+    e.preventDefault(); p.x = e.clientX; p.y = e.clientY; p.set = this.eval(p, e.clientX, e.clientY); this.apply();
   }
   up(e) {
     if (this.drag && this.drag.id === e.pointerId) { this.drag = null; this.drawBody(); if (this.onChange) this.onChange(); return; }
@@ -304,8 +332,9 @@ class Controller {
     const out = {};
     if (p.kind === 'dpad' || p.kind === 'stick') {
       const e = this.els.get(p.k); if (!e) return out;
-      const r = e.getBoundingClientRect(), rad = r.width / 2;
-      const dx = x - (r.left + rad), dy = y - (r.top + rad);
+      // from where the pad rests: a tilted D-pad's own outline has moved
+      const rr = this.root.getBoundingClientRect(), rad = e.offsetWidth / 2;
+      const dx = x - (rr.left + e.offsetLeft), dy = y - (rr.top + e.offsetTop);
       if (p.kind === 'dpad') {
         if (Math.hypot(dx, dy) < rad * 0.18) return out;
         const a = Math.atan2(dy, dx) * 180 / Math.PI;
@@ -335,9 +364,6 @@ class Controller {
       p.both = false;
       if (!d[0] || d[0].n > 1.35) return out;
       out[d[0].r.it.i] = 1;
-      // a thumb laid flat across two buttons presses both: the touch's own size counts
-      const B = d[1] && d[1].r;
-      if (B && p.cr > 10 && Math.hypot(x - B.cx, y - B.cy) <= B.r + p.cr * 0.55) { out[B.it.i] = 1; p.both = true; }
       return out;
     }
     const h = this.hit(x, y);
@@ -364,7 +390,10 @@ class Controller {
     for (const [k, on] of [['u', s.get(4)], ['d', s.get(5)], ['l', s.get(6)], ['r', s.get(7)]]) for (const e of this.root.querySelectorAll('.dpad .hl.' + k)) e.classList.toggle('on', !!on);
     // the D-pad rocks toward the direction held, like the real cross pivoting on its centre
     const tx = (s.get(7) ? 1 : 0) - (s.get(6) ? 1 : 0), ty = (s.get(4) ? 1 : 0) - (s.get(5) ? 1 : 0);
-    for (const e of this.root.querySelectorAll('.dpad')) { e.style.setProperty('--tx', tx * 9 + 'deg'); e.style.setProperty('--ty', ty * 9 + 'deg'); }
+    for (const e of this.root.querySelectorAll('.dpad')) {
+      e.style.setProperty('--tx', tx * 11 + 'deg'); e.style.setProperty('--ty', ty * 11 + 'deg');
+      e.classList.toggle('tilt', !!(tx || ty)); // pressed fast, springs back level (app.css)
+    }
     let sp = null; for (const p of this.ptrs.values()) if (p.kind === 'stick') sp = p;
     for (const k of this.root.querySelectorAll('.stick .knob')) k.style.transform = sp ? `translate(${(sp.kx || 0) * 34}%, ${(sp.ky || 0) * 34}%)` : '';
   }

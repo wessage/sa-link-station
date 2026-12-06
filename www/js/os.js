@@ -56,7 +56,13 @@ function sendInput(s, v) {
     if ((sent.get(t) || 0) !== val) { sent.set(t, val); B.input(t, t >= 16 ? Math.round(val * 32767) : (val ? 1 : 0)); }
   }
 }
-function releaseAll() { for (const [t, v] of sent) if (v) B.input(t, 0); held.clear(); sent.clear(); }
+// let go of everything: the controller's own record too, or a button held when the menu opened stays "down"
+// there and its next press is missed
+function releaseAll() {
+  try { ctl.release(); } catch (e) { /* not made yet */ }
+  for (const [t, v] of sent) if (v) B.input(t, 0);
+  held.clear(); sent.clear();
+}
 layout();
 const ctl = new Controller($('#pad'), con.pad, Object.assign({}, S.loadCtlOpts(con.id), { cid: con.id }), sendInput);
 const DIRS = { 4: '↑', 5: '↓', 6: '←', 7: '→' };
@@ -113,7 +119,7 @@ let menuOpen = false;
 function openMenu() {
   if (menuOpen) return;
   menuOpen = true; releaseAll(); B.action('menu-open');
-  renderSlots(); renderGraphics(); renderOptions(); $('#mLogText').hidden = true;
+  renderPads(); renderSlots(); renderGraphics(); renderOptions(); $('#mLogText').hidden = true;
   $('#menu').hidden = false; $('#mResume').focus();
 }
 function closeMenu(silent) {
@@ -185,20 +191,140 @@ $('#mQuitNo').addEventListener('click', () => { closeMenu(true); showPad(false);
 $('#mLog').addEventListener('click', () => showLog($('#mLogText')));
 $('#menu').addEventListener('click', (e) => { if (e.target === $('#menu')) closeMenu(); });
 
+// ---------- players and controllers ----------
+// Each controller, by cable or Bluetooth, is its own player: the app gives them out in the order they're
+// first pressed. The computer can play player 2. Buttons can be set up for each controller model.
+const PROF = S.padProfile ? S.padProfile(con) : null;
+const hasPads = typeof B.padSettings === 'function' && !!PROF; // the app's own part has this from build 47
+const PADMAPS = 'padmaps', AI_KEY = 'ai:' + (info.gameId || con.id);
+const mapsFor = () => (store.get(PADMAPS, {}) || {})[con.id] || {};
+function saveMaps(m) { const all = store.get(PADMAPS, {}) || {}; all[con.id] = m; store.set(PADMAPS, all); }
+function sendPadSettings() { if (hasPads) B.padSettings(JSON.stringify({ roles: PROF.roles, stickDpad: PROF.stickDpad, maps: mapsFor() })); }
+let padList = [], aiOn = false;
+function renderPads() {
+  const box = $('#mPads'); box.textContent = '';
+  if (!hasPads) {
+    box.append(el('p', 'hint', 'Two controllers and the computer player need the newest SA LINK STATION app. Update it from the app’s Setup page.'));
+    $('#mPlayers').hidden = true; $('#mPadHint').hidden = true; return;
+  }
+  const by = new Map();
+  for (const p of padList) { if (!by.has(p.player)) by.set(p.player, []); by.get(p.player).push(p.name); }
+  const rows = Math.max(2, ...by.keys());
+  for (let n = 1; n <= rows; n++) {
+    const names = by.get(n) || [], who = [...names];
+    if (n === 1 && padShown) who.unshift('touch controls');
+    const badge = el('b', null, String(n));
+    let text = who.length ? who.join(' and ') : 'nobody';
+    if (n === 2 && aiOn && !names.length) { text = 'the computer'; badge.className = 'cpu'; }
+    const r = el('div', 'padrow'); r.append(badge, el('span', null, `Player ${n}: ${text}`)); box.append(r);
+  }
+  $('#mAi').setAttribute('aria-pressed', String(aiOn));
+  $('#mAiJoin').hidden = !aiOn;
+  $('#mSwap').hidden = !padList.length;
+  $('#mPadHint').textContent = aiOn
+    ? 'The computer copies what you do a moment later, fires along with you and learns where both players are as you play. If player 2 doesn’t appear, the game may need player 2 to press Start.'
+    : 'Each controller you connect becomes the next player, in the order you first press a button on them.';
+}
+function setAi(on, quiet) {
+  if (!hasPads) return;
+  if (on && !B.ai(1, PROF.jump, PROF.fire)) { toast('Player 2 already has a controller. Disconnect it, or swap players, to let the computer play.'); on = false; }
+  else if (!on) B.ai(0, 0, 0);
+  else if (!quiet) toast('The computer is player 2 now');
+  aiOn = on; store.set(AI_KEY, on);
+  renderPads();
+}
+let playersReady = false;
+function initPlayers() {
+  if (playersReady || !hasPads) return;
+  playersReady = true;
+  sendPadSettings();
+  B.pads();
+  if (store.get(AI_KEY, false)) { setAi(true, true); if (aiOn) toast('The computer is player 2 (turn it off in the menu)'); }
+}
+$('#mAi').addEventListener('click', () => setAi(!aiOn));
+$('#mAiJoin').addEventListener('click', () => { B.aiJoin(); closeMenu(); toast('Player 2 pressed Start'); });
+$('#mSwap').addEventListener('click', () => { B.swapPads(); toast('Players 1 and 2 swapped controllers'); });
+
+// setting up buttons: the game asks for each of the console's buttons in turn and the player presses
+// the one they want on their controller; kept for that controller model on this console
+let su = null;
+function openSetup() {
+  if (!hasPads) return;
+  const p = con.pad || {};
+  const list = [...(p.face || []), ...(p.shoulders || []), ...(p.center || [])].filter((b) => b && b.i < 16);
+  if (!list.length) { toast('This console has no buttons to set up.'); return; }
+  su = { list, n: 0, model: null, name: '', map: {} };
+  B.padLearn(true);
+  $('#menu').hidden = true; $('#setup').hidden = false;
+  suRender();
+}
+function suRender() {
+  const b = su.list[su.n], ask = $('#suAsk');
+  ask.textContent = '';
+  if (b) ask.append('Press the button for ', el('kbd', null, b.t));
+  else ask.textContent = 'All set';
+  $('#suPad').textContent = su.name;
+  $('#suHint').textContent = !su.model ? 'Use the controller you want to set up. Other controllers of the same model get these buttons too.'
+    : b ? 'Press it on the same controller. A button you already used moves to this one.' : 'Tap Done to keep these buttons.';
+  const row = $('#suList'); row.textContent = '';
+  su.list.forEach((x, n) => row.append(el('span', n < su.n ? 'done' : n === su.n ? 'now' : '', x.t)));
+  $('#suSkip').hidden = !b;
+}
+function suKey(e) {
+  if (!su || !su.list[su.n]) return;
+  if (su.model && e.model !== su.model) return; // a different controller: not the one being set up
+  if (!su.model) { su.model = e.model; su.name = e.name || 'Controller'; }
+  su.map[e.code] = su.list[su.n].i;
+  su.n++;
+  suRender();
+}
+function closeSetup(save) {
+  if (!su) return;
+  B.padLearn(false);
+  if (save && su.model && Object.keys(su.map).length) {
+    const m = mapsFor(); m[su.model] = su.map; saveMaps(m); sendPadSettings();
+    toast(`Buttons saved for ${su.name}`);
+  }
+  su = null; $('#setup').hidden = true; $('#menu').hidden = false; renderPads();
+}
+$('#mSetup').addEventListener('click', openSetup);
+$('#suSkip').addEventListener('click', () => { if (su && su.list[su.n]) { su.n++; suRender(); } });
+$('#suDone').addEventListener('click', () => closeSetup(true));
+$('#suReset').addEventListener('click', () => {
+  if (!su) return;
+  const m = mapsFor();
+  if (su.model) delete m[su.model]; else for (const k of Object.keys(m)) delete m[k];
+  saveMaps(m); sendPadSettings();
+  toast(su.model ? `${su.name} uses the standard buttons again` : 'Every controller uses the standard buttons again');
+  su.map = {}; closeSetup(false);
+});
+
 // ---------- from the activity ----------
 window.osEvent = (e) => {
   if (!e) return;
   if (e.type === 'status') { if (e.text) showStatus(e.text); else if (busyText) showStatus(null); }
   else if (e.type === 'error') showError(e.text);
   else if (e.type === 'files') askFiles();
-  else if (e.type === 'ready') { if (e.aspect > 0.2) aspect = e.aspect; showStatus(null); layout(); }
+  else if (e.type === 'ready') { if (e.aspect > 0.2) aspect = e.aspect; showStatus(null); layout(); initPlayers(); }
   else if (e.type === 'toast') toast(e.text);
-  else if (e.type === 'back') { if (menuOpen) closeMenu(); else openMenu(); }
+  else if (e.type === 'back') { if (su) closeSetup(false); else if (menuOpen) closeMenu(); else openMenu(); }
+  else if (e.type === 'pads') {
+    padList = e.list || [];
+    if (e.joined) toast(`${e.joined.name || 'Controller'} is player ${e.joined.player}`);
+    else if (e.left) toast(`Player ${e.left.player}’s controller disconnected`);
+    if (menuOpen) renderPads();
+  }
+  else if (e.type === 'ai') {
+    if (e.on === false) { aiOn = false; store.set(AI_KEY, false); if (e.why === 'joined') toast('A controller joined as player 2, so the computer stopped playing'); if (menuOpen) renderPads(); }
+  }
+  else if (e.type === 'padkey') suKey(e);
   else if (e.type === 'slots') { if (menuOpen) renderSlots(); }
   else if (e.type === 'pad') {
     if (settings().padAutoHide !== false && padShown) { showPad(false); toast('Controller connected. Touch controls are hidden; turn them back on in the menu.'); }
   }
 };
+sendPadSettings(); // before the first button press
+if (info.loaded) initPlayers();
 if (info.failed) showError(info.error || 'Something went wrong.');
 else if (info.needsFiles) askFiles();
 else if (!info.loaded) showStatus(info.status || 'Starting');

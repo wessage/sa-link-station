@@ -50,6 +50,17 @@ body::before{display:none}
 .gfx button[aria-pressed=true]{background:var(--sun);color:#2a2208}
 .oopt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .oopt span{font-size:14px;font-weight:600}
+.padrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.padrow b{display:inline-grid;place-items:center;min-width:28px;height:28px;border-radius:8px;background:var(--sun);color:#2a2208;font-size:13px}
+.padrow b.cpu{background:var(--ink);color:#1d2025}
+.padrow span{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.padrow span small{color:var(--dim);font-weight:500}
+.suask{font-size:22px;font-weight:800;margin:14px 0 4px}
+.suask kbd{font:inherit;color:var(--sun)}
+.sulist{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.sulist span{padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.24);font-size:13px;font-weight:600;color:var(--dim)}
+.sulist span.done{color:var(--ink)}
+.sulist span.now{background:var(--sun);color:#2a2208}
 .oopt select{height:40px;border:0;border-radius:10px;background:rgba(0,0,0,.3);color:var(--ink);font-weight:600;padding:0 8px;min-width:0}
 </style>
 </head>
@@ -81,6 +92,15 @@ body::before{display:none}
       <button id="mReset" type="button">Restart game</button>
       <button id="mQuitNo" type="button">Quit without saving</button>
     </div>
+    <h3 class="msec">Players and controllers</h3>
+    <div id="mPads"></div>
+    <div class="gfx" id="mPlayers">
+      <button id="mAi" type="button" aria-pressed="false">Computer plays player 2</button>
+      <button id="mAiJoin" type="button" hidden>Player 2 presses Start</button>
+      <button id="mSwap" type="button" hidden>Swap players 1 and 2</button>
+      <button id="mSetup" type="button">Set up controller buttons</button>
+    </div>
+    <p class="hint" id="mPadHint"></p>
     <h3 class="msec">Saved states</h3>
     <div id="mSlots"></div>
     <h3 class="msec">Graphics</h3>
@@ -92,6 +112,19 @@ body::before{display:none}
     <h3 class="msec">Details</h3>
     <button class="pill ghost" id="mLog" type="button">Show the emulator log</button>
     <pre id="mLogText" hidden></pre>
+  </div>
+</div>
+<div class="menu" id="setup" hidden>
+  <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="suTitle">
+    <div class="mhead"><h2 id="suTitle">Set up buttons</h2><small id="suPad"></small></div>
+    <p class="suask" id="suAsk" aria-live="polite"></p>
+    <p class="hint" id="suHint"></p>
+    <div class="sulist" id="suList"></div>
+    <div class="gfx">
+      <button id="suSkip" type="button">Skip this button</button>
+      <button id="suReset" type="button">Back to the standard buttons</button>
+      <button id="suDone" type="button">Done</button>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>

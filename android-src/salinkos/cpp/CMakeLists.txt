@@ -8,11 +8,11 @@ set(LZMA_SRC
   lzma/7zAlloc.c lzma/7zArcIn.c lzma/7zBuf.c lzma/7zCrc.c lzma/7zCrcOpt.c lzma/7zDec.c lzma/7zFile.c
   lzma/7zStream.c lzma/Alloc.c lzma/Bcj2.c lzma/Bra.c lzma/Bra86.c lzma/BraIA64.c lzma/CpuArch.c
   lzma/Delta.c lzma/Lzma2Dec.c lzma/LzmaDec.c lzma/Ppmd7.c lzma/Ppmd7Dec.c)
-add_library(salinkos SHARED salinkos.c vk.c unpack7z.c ${LZMA_SRC})
+add_library(salinkos SHARED salinkos.c vk.c ai.c unpack7z.c ${LZMA_SRC})
 target_compile_definitions(salinkos PRIVATE Z7_ST)
 target_include_directories(salinkos PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(salinkos PRIVATE -O2)
-set_source_files_properties(salinkos.c vk.c unpack7z.c PROPERTIES COMPILE_OPTIONS "-Wall")
+set_source_files_properties(salinkos.c vk.c ai.c unpack7z.c PROPERTIES COMPILE_OPTIONS "-Wall")
 target_link_libraries(salinkos GLESv3 EGL log android dl)
 
 # .rar unpacking with UnRAR (unrar/, its own license: unrar/license.txt), kept in a library of its own

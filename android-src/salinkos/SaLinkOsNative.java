@@ -18,7 +18,12 @@ final class SaLinkOsNative {
     static native void nativeSurface(int width, int height);
     static native void nativeRect(float x, float y, float width, float height);
     static native void nativeFrame(long nanos);
+    /** port 0-3 (players 1-4); id 0-23 buttons and sticks, 32-47 buttons 0-15 with turbo */
     static native void nativeInput(int port, int id, int value);
+    /** the computer plays port 1-3 with these jump and fire buttons (RetroPad ids); 0 turns it off */
+    static native void nativeAi(int port, int jump, int fire);
+    /** the computer player presses Start once, to join in */
+    static native void nativeAiJoin();
     static native void nativePause(boolean paused);
     static native void nativeFast(boolean fast);
     static native void nativeReset();

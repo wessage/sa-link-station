@@ -32,6 +32,7 @@
 #include <ucontext.h>
 #include "libretro_min.h"
 #include "vk.h"
+#include "ai.h"
 
 #define TAG "SALINKOS"
 /* Everything is logged to logcat and to a file the overlay can show, so a problem on a phone can be read
@@ -520,29 +521,65 @@ static void audio_sample(int16_t l, int16_t r) { int16_t s[2] = { l, r }; audio_
 static size_t audio_batch(const int16_t *data, size_t frames) { audio_push(data, frames * 2); return frames; }
 
 /* ---------- input ---------- */
-/* RetroPad ids 0–15 are buttons; 16–19 left stick right/left/down/up, 20–23 the right stick (0..32767 each) */
-static volatile int16_t pad[2][24];
+/* Four controllers (players). RetroPad ids 0–15 are buttons; 16–19 left stick right/left/down/up,
+ * 20–23 the right stick (0..32767 each); 32–47 are buttons 0–15 with turbo: held, they press and let
+ * go by themselves, ten times a second (games that fire once per press fire as fast as they allow). */
+#define PORTS 4
+#define TURBO 32
+static volatile int16_t pad[PORTS][48];
 static volatile bool paused;
 static volatile int fast;
+static unsigned frame_no;
+/* the buddy (ai.c) plays one port; asked for from the UI thread, set up on the game's own thread */
+static int ai_port = -1;
+static uint16_t ai_buttons;
+static volatile int ai_want_port = -1, ai_want_jump = 8, ai_want_fire = 0;
+static volatile bool ai_change, ai_join_req, ai_reset_req;
 static void input_poll(void) {}
+static bool held(unsigned port, unsigned id) {
+   if (id >= 16 || port >= PORTS) return false;
+   if ((int)port == ai_port) return (ai_buttons >> id) & 1;
+   return pad[port][id] || (pad[port][TURBO + id] && frame_no % 6 < 3);
+}
+static uint16_t buttons_of(unsigned port) {
+   uint16_t m = 0;
+   for (unsigned i = 0; i < 16; i++) if (held(port, i)) m |= (uint16_t)(1u << i);
+   return m;
+}
 static int16_t axis(int port, int pos, int neg) {
+   if (port == ai_port) return 0;
    int v = (int)pad[port][pos] - (int)pad[port][neg];
    return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 }
 static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
-   if (port > 1) return 0;
+   if (port >= PORTS) return 0;
    device &= RETRO_DEVICE_MASK;
    if (device == RETRO_DEVICE_JOYPAD) {
-      if (id == RETRO_DEVICE_ID_JOYPAD_MASK) { int16_t m = 0; for (int i = 0; i < 16; i++) if (pad[port][i]) m |= (int16_t)(1 << i); return m; }
-      return (id < 16 && pad[port][id]) ? 1 : 0;
+      if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)buttons_of(port);
+      return held(port, id) ? 1 : 0;
    }
    if (device == RETRO_DEVICE_ANALOG) {
-      if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return (id < 16 && pad[port][id]) ? 0x7fff : 0;
+      if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return held(port, id) ? 0x7fff : 0;
       int b = index == RETRO_DEVICE_INDEX_ANALOG_RIGHT ? 20 : 16;
       if (id == RETRO_DEVICE_ID_ANALOG_X) return axis((int)port, b, b + 1);
       if (id == RETRO_DEVICE_ID_ANALOG_Y) return axis((int)port, b + 2, b + 3);
    }
    return 0;
+}
+/* once a frame, before the game runs: turbo's clock, and the buddy's buttons */
+static void before_frame(void) {
+   frame_no++;
+   if (ai_change) {
+      ai_change = false;
+      ai_port = ai_want_port;
+      if (ai_port > 0) { ai_config(ai_want_jump, ai_want_fire); ai_enable(1); } else { ai_enable(0); ai_port = -1; }
+   }
+   if (ai_port < 0) { ai_buttons = 0; return; }
+   if (ai_reset_req) { ai_reset_req = false; ai_reset(); }
+   if (ai_join_req) { ai_join_req = false; ai_join(); }
+   const uint8_t *ram = core.get_memory_data ? core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
+   size_t size = ram && core.get_memory_size ? core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+   ai_buttons = ai_step(buttons_of(0), ram, size);
 }
 
 /* ---------- what the core may ask for ---------- */
@@ -813,6 +850,9 @@ JNIEXPORT jstring JNICALL JNI(nativeLoad)(JNIEnv *env, jclass cls, jstring jcore
       goto fail;
    }
    core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+   core.set_controller_port_device(1, RETRO_DEVICE_JOYPAD); /* a second player: a friend's controller, or the buddy */
+   memset((void *)pad, 0, sizeof pad);
+   ai_reset_req = true;
    memset(&av, 0, sizeof av);
    core.get_system_av_info(&av);
    LOGI("game loaded: %ux%u (max %ux%u) %.3f fps, %.0f Hz audio, GPU: %s",
@@ -907,7 +947,7 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
       int runs = 0, most = fast ? 4 : 2;
       if (acc >= ft || fbo_resize_pending) {
          core_enter();
-         while (acc >= ft && runs < most) { core.run(); runs++; acc -= ft; }
+         while (acc >= ft && runs < most) { before_frame(); core.run(); runs++; acc -= ft; }
          if (fbo_resize_pending) { fbo_resize_pending = false; make_fbo(); }
          core_leave();
       }
@@ -921,12 +961,18 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass cls, jlong now) {
 
 JNIEXPORT void JNICALL JNI(nativeInput)(JNIEnv *env, jclass cls, jint port, jint id, jint value) {
    (void)env; (void)cls;
-   if (port < 0 || port > 1 || id < 0 || id > 23) return;
+   if (port < 0 || port >= PORTS || id < 0 || id >= 48) return;
    pad[port][id] = (int16_t)(value > 32767 ? 32767 : value < 0 ? 0 : value);
 }
+/* the buddy plays port (1–3) with these jump and fire buttons; port 0 turns it off */
+JNIEXPORT void JNICALL JNI(nativeAi)(JNIEnv *env, jclass cls, jint port, jint jump, jint fire) {
+   (void)env; (void)cls;
+   ai_want_port = port > 0 && port < PORTS ? port : -1; ai_want_jump = jump; ai_want_fire = fire; ai_change = true;
+}
+JNIEXPORT void JNICALL JNI(nativeAiJoin)(JNIEnv *env, jclass cls) { (void)env; (void)cls; ai_join_req = true; }
 JNIEXPORT void JNICALL JNI(nativePause)(JNIEnv *env, jclass cls, jboolean p) { (void)env; (void)cls; paused = p; last_ns = 0; acc = 0; }
 JNIEXPORT void JNICALL JNI(nativeFast)(JNIEnv *env, jclass cls, jboolean f) { (void)env; (void)cls; fast = f ? 1 : 0; }
-JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) { core_enter(); core.reset(); core_leave(); } }
+JNIEXPORT void JNICALL JNI(nativeReset)(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (loaded) { core_enter(); core.reset(); core_leave(); ai_reset_req = true; } }
 JNIEXPORT jdouble JNICALL JNI(nativeSampleRate)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.sample_rate; }
 JNIEXPORT jint JNICALL JNI(nativeRuns)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return (jint)runs_total; }
 JNIEXPORT jdouble JNICALL JNI(nativeFps)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return av.timing.fps; }
@@ -972,7 +1018,7 @@ static bool state_io(JNIEnv *env, jstring jpath, bool write) {
       if (f) {
          fseek(f, 0, SEEK_END); long size = ftell(f); fseek(f, 0, SEEK_SET);
          void *buf = size > 0 ? malloc((size_t)size) : NULL;
-         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size) { core_enter(); ok = core.unserialize(buf, (size_t)size); core_leave(); }
+         if (buf && fread(buf, 1, (size_t)size, f) == (size_t)size) { core_enter(); ok = core.unserialize(buf, (size_t)size); core_leave(); ai_reset_req = true; }
          free(buf); fclose(f);
       }
    }

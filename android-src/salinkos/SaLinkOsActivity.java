@@ -113,6 +113,7 @@ public class SaLinkOsActivity extends Activity {
             try { WebView.setDataDirectorySuffix("os"); } catch (Exception e) { Log.w(TAG, "web data folder", e); }
         }
         super.onCreate(saved);
+        watchPads();
         Intent it = getIntent();
         consoleId = it.getStringExtra("console");
         title = it.getStringExtra("title");
@@ -615,6 +616,7 @@ public class SaLinkOsActivity extends Activity {
                 err = "The emulator couldn’t start: " + t;
             }
             if (err != null) { fail(err); return; }
+            synchronized (padLock) { for (int[] row : sent) java.util.Arrays.fill(row, 0); } // the engine starts with nothing pressed
             loaded = true;
             if (vulkan) { String vg = SaLinkOsNative.nativeVulkanGpu(); note(vg.isEmpty() ? "renderer: OpenGL (this emulator chose it)" : "renderer: Vulkan, " + vg); }
             double fps = SaLinkOsNative.nativeFps();
@@ -860,6 +862,7 @@ public class SaLinkOsActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        unwatchPads();
         stopAudio();
         try { if (pfd != null) pfd.close(); } catch (Exception e) { /* leaving */ }
         if (gameLink != null) gameLink.delete();
@@ -893,7 +896,18 @@ public class SaLinkOsActivity extends Activity {
     }
 
     // ---------- physical controllers ----------
+    /*
+     * Every controller, wired or Bluetooth, is its own player: the first one pressed is player 1, the next
+     * player 2, and so on (the touch controls are player 1 too). One controller never drives two players.
+     * A controller that disconnects lets go of its buttons and frees its place.
+     * A key is first read as the spot it sits in (the bottom face button, the right one...), named by the
+     * RetroPad button in that spot, then turned into the console's button: by the console's table from the
+     * page (on NES-style pads the bottom button jumps), or by a set-up the player made for that model.
+     */
+    private static final int PLAYERS = 4; // ids 32-47 are buttons 0-15 with turbo (salinkos.c)
     private static final Map<Integer, Integer> KEYS = new HashMap<>();
+    /** Sony pads on phones without their key layout (some Samsung updates) arrive in Android's generic layout */
+    private static final Map<Integer, Integer> SONY_GENERIC = new HashMap<>();
     static {
         // by position, the way RetroArch maps them: the bottom face button is RetroPad B
         KEYS.put(KeyEvent.KEYCODE_BUTTON_A, 0); KEYS.put(KeyEvent.KEYCODE_BUTTON_B, 8);
@@ -904,50 +918,215 @@ public class SaLinkOsActivity extends Activity {
         KEYS.put(KeyEvent.KEYCODE_BUTTON_SELECT, 2); KEYS.put(KeyEvent.KEYCODE_BUTTON_START, 3);
         KEYS.put(KeyEvent.KEYCODE_DPAD_UP, 4); KEYS.put(KeyEvent.KEYCODE_DPAD_DOWN, 5);
         KEYS.put(KeyEvent.KEYCODE_DPAD_LEFT, 6); KEYS.put(KeyEvent.KEYCODE_DPAD_RIGHT, 7);
+        SONY_GENERIC.putAll(KEYS);
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_A, 1);  // square
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_B, 0);  // cross
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_C, 8);  // circle
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_X, 9);  // triangle
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_Y, 10); SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_Z, 11);    // L1, R1
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_L1, 12); SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_R1, 13);  // L2, R2
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_L2, 2); SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_R2, 3);    // share, options
+        SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_SELECT, 14); SONY_GENERIC.put(KeyEvent.KEYCODE_BUTTON_START, 15); // L3, R3
     }
+    private static final class Pad {
+        int port; String name, model; boolean sonyGeneric;
+        final int[] held = new int[48];      // how many keys hold each console button
+        final int[] analog = new int[24];    // sticks, 16-23
+        final Map<Integer, Integer> keyTarget = new HashMap<>(); // what each held key pressed, to let go of the same
+        final boolean[] axisOn = new boolean[10]; final int[] axisTarget = new int[10]; // d-pad hat, triggers, stick as d-pad
+    }
+    private final Object padLock = new Object();
+    private final Map<Integer, Pad> pads = new HashMap<>();
+    private final int[] touchHeld = new int[48];
+    private final int[][] sent = new int[PLAYERS][48];
+    /** the console's button for each spot, from the page; -1 nothing */
+    private final int[] roles = new int[16];
+    { for (int i = 0; i < 16; i++) roles[i] = i; }
+    private boolean stickDpad = true;
+    private final Map<String, Map<Integer, Integer>> learnedMaps = new HashMap<>();
+    private volatile boolean padLearn;
+    private int aiPort = -1;
     private boolean padSeen;
     private void padUsed() { if (!padSeen) { padSeen = true; event("{\"type\":\"pad\"}"); } }
     private static boolean fromPad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
             || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
     }
+    private static String modelOf(InputDevice d) {
+        int v = d.getVendorId(), p = d.getProductId();
+        return v != 0 || p != 0 ? String.format(java.util.Locale.ROOT, "%04x:%04x", v, p) : String.valueOf(d.getName());
+    }
+
+    /** the controller's state, giving it a player the first time it's used */
+    private Pad padFor(InputDevice d) {
+        Pad p = pads.get(d.getId());
+        if (p != null) return p;
+        p = new Pad();
+        p.name = d.getName(); p.model = modelOf(d);
+        boolean[] has = d.hasKeys(KeyEvent.KEYCODE_BUTTON_C);
+        p.sonyGeneric = d.getVendorId() == 0x054c && has.length > 0 && has[0];
+        boolean[] used = new boolean[PLAYERS];
+        for (Pad o : pads.values()) used[o.port] = true;
+        p.port = 0;
+        for (int i = 0; i < PLAYERS; i++) if (!used[i]) { p.port = i; break; }
+        pads.put(d.getId(), p);
+        if (p.port == aiPort) aiOff("joined");
+        padsEvent("joined", p);
+        return p;
+    }
+    private void padsEvent(String what, Pad who) {
+        try {
+            JSONObject o = new JSONObject().put("type", "pads");
+            JSONArray list = new JSONArray();
+            for (Pad p : pads.values()) list.put(new JSONObject().put("name", p.name).put("player", p.port + 1).put("model", p.model));
+            o.put("list", list);
+            if (who != null) o.put(what, new JSONObject().put("name", who.name).put("player", who.port + 1));
+            event(o.toString());
+        } catch (Exception e) { /* only a message */ }
+    }
+    private int valueOf(int port, int id) {
+        int v = 0;
+        for (Pad p : pads.values()) if (p.port == port) v = Math.max(v, id >= 16 && id < 24 ? p.analog[id - 16] : p.held[id] > 0 ? 1 : 0);
+        if (port == 0) v = Math.max(v, touchHeld[id]);
+        return v;
+    }
+    /** tell the game about one button of one player, if it changed */
+    private void push(int port, int id) {
+        if (port < 0 || port >= PLAYERS || id < 0 || id >= 48) return;
+        int v = valueOf(port, id);
+        if (sent[port][id] != v) { sent[port][id] = v; if (loaded) SaLinkOsNative.nativeInput(port, id, v); }
+    }
+    private void pushAll(int port) { for (int i = 0; i < 48; i++) push(port, i); }
+    private int targetOf(Pad p, int code) {
+        Map<Integer, Integer> m = learnedMaps.get(p.model);
+        if (m != null && m.containsKey(code)) return m.get(code);
+        Integer spot = (p.sonyGeneric ? SONY_GENERIC : KEYS).get(code);
+        if (spot == null) return -1;
+        return roles[spot];
+    }
+    private void press(Pad p, int target, boolean down) {
+        if (target < 0 || target >= 48) return;
+        p.held[target] = Math.max(0, p.held[target] + (down ? 1 : -1));
+        push(p.port, target);
+    }
+    /** a press made by an axis (d-pad hat, analog trigger, stick used as a d-pad), in slot 0-9 */
+    private void axisPress(Pad p, int slot, boolean on, int spot) {
+        if (p.axisOn[slot] == on) return;
+        p.axisOn[slot] = on;
+        if (on) { p.axisTarget[slot] = roles[spot]; press(p, roles[spot], true); }
+        else press(p, p.axisTarget[slot], false);
+    }
+    private void releasePad(Pad p) {
+        java.util.Arrays.fill(p.held, 0); java.util.Arrays.fill(p.analog, 0); p.keyTarget.clear(); java.util.Arrays.fill(p.axisOn, false);
+        pushAll(p.port);
+    }
+    private android.hardware.input.InputManager.InputDeviceListener padListener;
+    private void watchPads() {
+        android.hardware.input.InputManager im = (android.hardware.input.InputManager) getSystemService(INPUT_SERVICE);
+        if (im == null) return;
+        padListener = new android.hardware.input.InputManager.InputDeviceListener() {
+            @Override public void onInputDeviceAdded(int id) { }
+            @Override public void onInputDeviceChanged(int id) { }
+            @Override public void onInputDeviceRemoved(int id) {
+                synchronized (padLock) {
+                    Pad p = pads.remove(id);
+                    if (p != null) { releasePad(p); padsEvent("left", p); }
+                }
+            }
+        };
+        im.registerInputDeviceListener(padListener, ui);
+    }
+    private void unwatchPads() {
+        android.hardware.input.InputManager im = (android.hardware.input.InputManager) getSystemService(INPUT_SERVICE);
+        if (im != null && padListener != null) im.unregisterInputDeviceListener(padListener);
+        padListener = null;
+    }
+    private void aiOff(String why) {
+        if (aiPort < 0) return;
+        aiPort = -1;
+        SaLinkOsNative.nativeAi(0, 0, 0);
+        event("{\"type\":\"ai\",\"on\":false,\"why\":" + JSONObject.quote(why) + "}");
+    }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        Integer id = KEYS.get(e.getKeyCode());
-        if (id != null && fromPad(e.getSource()) && loaded) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { SaLinkOsNative.nativeInput(0, id, 1); padUsed(); }
-            else if (e.getAction() == KeyEvent.ACTION_UP) SaLinkOsNative.nativeInput(0, id, 0);
+        int code = e.getKeyCode();
+        InputDevice dev = e.getDevice();
+        boolean padKey = code != KeyEvent.KEYCODE_BUTTON_MODE && (KEYS.containsKey(code) || KeyEvent.isGamepadButton(code));
+        if (padKey && dev != null && fromPad(e.getSource()) && loaded) {
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN, first = down && e.getRepeatCount() == 0;
+            if (padLearn) { // setting up buttons: tell the page which key it was, the game gets nothing
+                if (first) event("{\"type\":\"padkey\",\"code\":" + code + ",\"model\":" + JSONObject.quote(modelOf(dev)) + ",\"name\":" + JSONObject.quote(String.valueOf(dev.getName())) + "}");
+                return true;
+            }
+            synchronized (padLock) {
+                Pad p = padFor(dev);
+                if (first) { int t = targetOf(p, code); p.keyTarget.put(code, t); press(p, t, true); }
+                else if (e.getAction() == KeyEvent.ACTION_UP) { Integer t = p.keyTarget.remove(code); if (t != null) press(p, t, false); }
+            }
+            if (first) padUsed();
             return true;
         }
-        if (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE && e.getAction() == KeyEvent.ACTION_UP && pageReady) { event("{\"type\":\"back\"}"); return true; }
+        if (code == KeyEvent.KEYCODE_BUTTON_MODE && e.getAction() == KeyEvent.ACTION_UP && pageReady) { event("{\"type\":\"back\"}"); return true; }
         return super.dispatchKeyEvent(e);
     }
 
-    private final int[] axisState = new int[24];
-    private void axis(int id, int v) { if (axisState[id] != v) { axisState[id] = v; SaLinkOsNative.nativeInput(0, id, v); } }
-    private void stick(int base, float x, float y) {
+    private static void stick(Pad p, int base, float x, float y) {
         float dz = 0.15f;
         float ax = Math.abs(x) < dz ? 0 : x, ay = Math.abs(y) < dz ? 0 : y;
-        axis(base, ax > 0 ? (int) (ax * 32767) : 0); axis(base + 1, ax < 0 ? (int) (-ax * 32767) : 0);
-        axis(base + 2, ay > 0 ? (int) (ay * 32767) : 0); axis(base + 3, ay < 0 ? (int) (-ay * 32767) : 0);
+        p.analog[base - 16] = ax > 0 ? (int) (ax * 32767) : 0; p.analog[base - 15] = ax < 0 ? (int) (-ax * 32767) : 0;
+        p.analog[base - 14] = ay > 0 ? (int) (ay * 32767) : 0; p.analog[base - 13] = ay < 0 ? (int) (-ay * 32767) : 0;
     }
-    private boolean hatDown(int id, boolean on) { int v = on ? 1 : 0; if (axisState[id] != v) { axisState[id] = v; SaLinkOsNative.nativeInput(0, id, v); return true; } return false; }
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.getAction() == MotionEvent.ACTION_MOVE && loaded) {
-            stick(16, e.getAxisValue(MotionEvent.AXIS_X), e.getAxisValue(MotionEvent.AXIS_Y));
-            stick(20, e.getAxisValue(MotionEvent.AXIS_Z), e.getAxisValue(MotionEvent.AXIS_RZ));
+            InputDevice dev = e.getDevice();
+            if (dev == null || padLearn) return true;
+            float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
             float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
-            boolean moved = hatDown(4, hy < -0.5f) | hatDown(5, hy > 0.5f) | hatDown(6, hx < -0.5f) | hatDown(7, hx > 0.5f);
             float lt = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE));
             float rt = Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS));
-            moved |= hatDown(12, lt > 0.4f) | hatDown(13, rt > 0.4f);
-            if (moved || Math.abs(e.getAxisValue(MotionEvent.AXIS_X)) > 0.5f || Math.abs(e.getAxisValue(MotionEvent.AXIS_Y)) > 0.5f) padUsed();
+            boolean active = Math.abs(x) > 0.5f || Math.abs(y) > 0.5f || Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f || lt > 0.4f || rt > 0.4f;
+            synchronized (padLock) {
+                Pad p = pads.get(dev.getId());
+                if (p == null && !active) return true; // resting sticks don't claim a player
+                if (p == null) p = padFor(dev);
+                stick(p, 16, x, y); stick(p, 20, e.getAxisValue(MotionEvent.AXIS_Z), e.getAxisValue(MotionEvent.AXIS_RZ));
+                for (int i = 16; i < 24; i++) push(p.port, i);
+                axisPress(p, 0, hy < -0.5f, 4); axisPress(p, 1, hy > 0.5f, 5); axisPress(p, 2, hx < -0.5f, 6); axisPress(p, 3, hx > 0.5f, 7);
+                axisPress(p, 4, lt > 0.4f, 12); axisPress(p, 5, rt > 0.4f, 13);
+                // consoles without a stick: the left stick works the d-pad too
+                axisPress(p, 6, stickDpad && y < -0.5f, 4); axisPress(p, 7, stickDpad && y > 0.5f, 5);
+                axisPress(p, 8, stickDpad && x < -0.5f, 6); axisPress(p, 9, stickDpad && x > 0.5f, 7);
+            }
+            if (active) padUsed();
             return true;
         }
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    /** the page's settings for controllers: {"roles":[16 console buttons by spot], "stickDpad":bool, "maps":{model:{key code:button}}} */
+    private void setPadSettings(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            synchronized (padLock) {
+                JSONArray r = o.optJSONArray("roles");
+                if (r != null && r.length() == 16) for (int i = 0; i < 16; i++) roles[i] = r.optInt(i, i);
+                stickDpad = o.optBoolean("stickDpad", stickDpad);
+                JSONObject maps = o.optJSONObject("maps");
+                if (maps != null) {
+                    learnedMaps.clear();
+                    for (java.util.Iterator<String> it = maps.keys(); it.hasNext(); ) {
+                        String model = it.next(); JSONObject m = maps.optJSONObject(model);
+                        if (m == null) continue;
+                        Map<Integer, Integer> mm = new HashMap<>();
+                        for (java.util.Iterator<String> k = m.keys(); k.hasNext(); ) { String code = k.next(); mm.put(Integer.parseInt(code), m.optInt(code, -1)); }
+                        learnedMaps.put(model, mm);
+                    }
+                }
+            }
+        } catch (Exception e) { Log.w(TAG, "pad settings", e); }
     }
 
     // ---------- the overlay page ----------
@@ -1109,7 +1288,44 @@ public class SaLinkOsActivity extends Activity {
         }
         @JavascriptInterface public String prefs() { return prefsJson == null ? "{}" : prefsJson; }
         @JavascriptInterface public void ready() { pageReady = true; }
-        @JavascriptInterface public void input(int id, int value) { if (loaded && !exiting) SaLinkOsNative.nativeInput(0, id, value); }
+        @JavascriptInterface
+        public void input(int id, int value) {
+            if (!loaded || exiting || id < 0 || id >= 48) return;
+            synchronized (padLock) { touchHeld[id] = Math.max(0, value); push(0, id); }
+        }
+        /** controllers: see setPadSettings */
+        @JavascriptInterface public void padSettings(String json) { setPadSettings(json); }
+        /** setting up buttons: keys go to the page ("padkey" events) instead of the game */
+        @JavascriptInterface
+        public void padLearn(boolean on) {
+            padLearn = on;
+            if (on) synchronized (padLock) { for (Pad p : pads.values()) releasePad(p); }
+        }
+        @JavascriptInterface public void pads() { synchronized (padLock) { padsEvent("now", null); } }
+        /** player 1 and player 2 trade controllers */
+        @JavascriptInterface
+        public void swapPads() {
+            synchronized (padLock) {
+                for (Pad p : pads.values()) { releasePad(p); if (p.port == 0) p.port = 1; else if (p.port == 1) p.port = 0; }
+                for (Pad p : pads.values()) if (p.port == aiPort) aiOff("joined");
+                pushAll(0); pushAll(1);
+                padsEvent("swapped", null);
+            }
+        }
+        /** the buddy plays player `port` (2-4 as 1-3) with these jump and fire buttons; 0 turns it off. False: a controller has that player */
+        @JavascriptInterface
+        public boolean ai(int port, int jump, int fire) {
+            synchronized (padLock) {
+                if (port <= 0) { aiPort = -1; SaLinkOsNative.nativeAi(0, 0, 0); return true; }
+                if (port >= PLAYERS) return false;
+                for (Pad p : pads.values()) if (p.port == port) return false;
+                aiPort = port;
+                for (int i = 0; i < 48; i++) sent[port][i] = 0;
+                SaLinkOsNative.nativeAi(port, jump, fire);
+                return true;
+            }
+        }
+        @JavascriptInterface public void aiJoin() { SaLinkOsNative.nativeAiJoin(); }
         @JavascriptInterface
         public void rect(float x, float y, float w, float h) {
             rect[0] = x; rect[1] = y; rect[2] = w; rect[3] = h;
