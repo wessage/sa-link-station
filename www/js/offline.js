@@ -27,6 +27,9 @@ const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 
   woff2: 'font/woff2', txt: 'text/plain', webmanifest: 'application/manifest+json' };
 const mime = (p) => MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
 const PLATFORM = BUILD.platform === 'android' ? 'app' : BUILD.platform === 'windows' ? 'win' : 'web';
+// the Windows app's updater (electron/main.js), when this copy of the app has it
+const DESK = PLATFORM === 'win' && window.salinkDesktop && window.salinkDesktop.update;
+let ws = { status: 'idle' };
 const canSW = PLATFORM !== 'win' && 'serviceWorker' in navigator && window.isSecureContext;
 const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
 
@@ -171,6 +174,22 @@ document.addEventListener('visibilitychange', async () => {
 function renderBar() {
   const box = $('#updBar'); if (!box) return;
   const r = st.remote, v = r && r.version;
+  if (PLATFORM === 'win') { // Windows: a new build downloading, then ready to restart into
+    const showW = !!DESK && ['downloading', 'ready'].includes(ws.status);
+    box.hidden = !showW; box.textContent = '';
+    if (!showW) return;
+    const t = el('div');
+    if (ws.status === 'ready') {
+      t.append(el('b', null, `Build ${ws.version} is ready`), el('p', null, 'Restart SA LINK STATION to start using it. Your games, saves and settings stay.'));
+      const b = el('button', 'mini go', 'Restart now'); b.type = 'button'; b.addEventListener('click', () => DESK.install());
+      box.append(t, b);
+    } else {
+      t.append(el('b', null, `Downloading build ${ws.version}`), el('p', null, `${ws.percent || 0}%. You can keep playing.`));
+      const b = el('div', 'obar'), f = el('span'); f.style.width = (ws.percent || 0) + '%'; b.append(f);
+      box.append(t, b);
+    }
+    return;
+  }
   const show = PLATFORM === 'app' && r && ['install', 'fetching', 'allow', 'installing', 'updfailed'].includes(st.status);
   box.hidden = !show; box.textContent = '';
   if (!show) return;
@@ -259,7 +278,25 @@ function render() {
     head.append(el('span', null, 'Every console and free game is built into the app.'));
     box.append(head, el('p', 'hint', 'You can play without internet. Your games, saves and settings stay on this device.'));
     box.append(el('h3', null, 'Updates'));
-    if (PLATFORM === 'win') { box.append(el('p', null, `You have build ${BUILD.version}. New versions download and install by themselves when you’re online.`)); return; }
+    if (PLATFORM === 'win') {
+      const v = ws.current || BUILD.version, n = ws.version;
+      if (!DESK) { box.append(el('p', null, `You have build ${BUILD.version}. New versions download by themselves and install when you close SA LINK STATION.`)); return; }
+      const line = {
+        current: `You have build ${v}, the newest.`,
+        checking: `You have build ${v}. Checking for updates.`,
+        downloading: `Downloading build ${n}${ws.percent ? `: ${ws.percent}%` : ''}. You can keep playing.`,
+        ready: `Build ${n} is ready. Restart to start using it; your games, saves and settings stay.`,
+        error: `You have build ${v}. Couldn’t check for updates: ${ws.message || 'no connection'}.`,
+        unavailable: `You have build ${v}.`,
+      }[ws.status] || `You have build ${v}.`;
+      box.append(el('p', null, line));
+      if (ws.status === 'downloading') { const b = el('div', 'obar'), f = el('span'); f.style.width = (ws.percent || 0) + '%'; b.append(f); box.append(b); }
+      if (ws.status === 'ready') button('mini go', 'Restart now', () => DESK.install());
+      if (ws.status === 'error') button('mini', 'Download it yourself', () => window.open('https://github.com/wessage/sa-link-station/releases/latest', '_blank'));
+      button('mini', 'Check for updates', () => DESK.check(), ['checking', 'downloading', 'ready'].includes(ws.status));
+      box.append(btns);
+      return;
+    }
     const v = running(), r = st.remote;
     const line = {
       idle: `You have build ${v}.`,
@@ -305,10 +342,17 @@ function render() {
 listeners.push(() => {
   render(); renderBar();
   const b = $('#offBtn');
-  if (b) b.classList.toggle('dot', st.status === 'install' || st.status === 'ready');
+  if (b) b.classList.toggle('dot', st.status === 'install' || st.status === 'ready' || ws.status === 'ready');
 });
+if (DESK) {
+  const take = (s) => { if (s) { ws = s; for (const f of listeners) f(); } };
+  DESK.state().then(take).catch(() => {});
+  DESK.on(take);
+}
 
 S.offline = { check, saveOffline, removeOffline, render, installUpdate, state: st, platform: PLATFORM };
-if (canSW) (PLATFORM === 'app' ? initApp() : register(0)).catch((e) => console.warn('offline setup', e));
+if (canSW && PLATFORM !== 'win') (PLATFORM === 'app' ? initApp() : register(0)).catch((e) => console.warn('offline setup', e));
+// the Windows app serves its files itself: a cached copy left by an old version could keep old pages after an update
+if (canSW && PLATFORM === 'win') navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
 else if (PLATFORM === 'app') set({ status: 'idle' });
 }
