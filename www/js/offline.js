@@ -279,7 +279,7 @@ function render() {
     box.append(head, el('p', 'hint', 'You can play without internet. Your games, saves and settings stay on this device.'));
     box.append(el('h3', null, 'Updates'));
     if (PLATFORM === 'win') {
-      const v = ws.current || BUILD.version, n = ws.version;
+      const v = BUILD.version, n = ws.version; // this copy's build number (the Windows app's own version number was wrong before build 50)
       if (!DESK) { box.append(el('p', null, `You have build ${BUILD.version}. New versions download by themselves and install when you close SA LINK STATION.`)); return; }
       const line = {
         current: `You have build ${v}, the newest.`,

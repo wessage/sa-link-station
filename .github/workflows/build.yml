@@ -181,10 +181,14 @@ jobs:
       - name: Install
         run: npm install
       - name: Build installer
+        # bash, not Windows PowerShell: PowerShell left ${BUILD_NUMBER} empty, `npm version` failed quietly and
+        # every Windows app said 1.0.0, so the updater never saw a newer one
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm version "1.0.${BUILD_NUMBER}" --no-git-tag-version --allow-same-version
+          node -e "const v = require('./package.json').version; if (v !== '1.0.' + process.env.BUILD_NUMBER) { console.error('version is ' + v); process.exit(1); }"
           node scripts/set-build.js windows
           node scripts/make-icons.js
           npx electron-builder --win --publish never

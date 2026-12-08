@@ -17,6 +17,22 @@ const log = [];
     log.push('crossOriginIsolated: ' + await win.evaluate(() => self.crossOriginIsolated));
     log.push('build: ' + JSON.stringify(await win.evaluate(() => window.SALINK_BUILD)));
     await win.screenshot({ path: path.join(OUT, '1-home.png') });
+    // adding a game from a file: a blank test cartridge made here (16 KB of code that loops, 8 KB of tiles)
+    const rom = Buffer.alloc(16 + 16384 + 8192);
+    Buffer.from('NES\x1a\x01\x01\x00\x00', 'binary').copy(rom, 0);
+    rom.fill(0xea, 16, 16 + 16384); // NOPs
+    rom.writeUInt8(0x4c, 16 + 16384 - 16); rom.writeUInt16LE(0xfff0, 16 + 16384 - 15); // JMP $FFF0
+    for (const v of [16 + 16384 - 6, 16 + 16384 - 4, 16 + 16384 - 2]) rom.writeUInt16LE(0xfff0, v); // vectors
+    const romPath = path.join(OUT, 'SA LINK test cartridge.nes');
+    fs.writeFileSync(romPath, rom);
+    const before = await win.evaluate(() => SALINK.DB.all('games').then((g) => g.length)).catch((e) => 'error ' + e.message);
+    await win.setInputFiles('#file', romPath);
+    await win.waitForTimeout(3000);
+    const after = await win.evaluate(() => SALINK.DB.all('games').then((g) => g.length)).catch((e) => 'error ' + e.message);
+    log.push(`add a game from a file: games ${before} -> ${after}; message: ${await win.evaluate(() => (document.getElementById('toast') || {}).textContent || '')}`);
+    log.push('updater: ' + JSON.stringify(await win.evaluate(() => window.salinkDesktop ? window.salinkDesktop.update.state() : 'no bridge')));
+    fs.unlinkSync(romPath);
+    await win.screenshot({ path: path.join(OUT, '1b-added.png') });
     await win.evaluate(() => { location.href = 'play.html#starlight'; });
     await win.waitForTimeout(8000);
     const start = win.locator('#game [class*="start"]').first();
@@ -24,6 +40,7 @@ const log = [];
     await win.waitForTimeout(8000);
     await win.screenshot({ path: path.join(OUT, '2-playing.png') });
     log.push('EJS started: ' + await win.evaluate(() => !!(window.EJS_emulator && window.EJS_emulator.started)));
+    log.push('Players button shown: ' + await win.evaluate(() => { const b = document.getElementById('playersBtn'); return !!b && getComputedStyle(b).display !== 'none'; }));
   } catch (e) { log.push('[smoke error] ' + (e && e.stack || e)); }
   try { if (app) await app.close(); } catch (e) { /* ignore */ }
   fs.writeFileSync(path.join(OUT, 'report.md'), '# Windows app check\n\n```\n' + log.join('\n') + '\n```\n');
