@@ -71,10 +71,19 @@ for (const b of [...(con.pad.face || []), ...(con.pad.shoulders || []), ...(con.
 const sub = {}; for (const [s, ts] of Object.entries(remap)) sub[s] = ts.map((t) => names.get(t) || '?').join('+');
 ctl.setSub(sub);
 
-let padShown = true;
-function showPad(on) {
-  padShown = on; $('#pad').hidden = !on; $('#mPad').setAttribute('aria-pressed', String(on));
+let padShown = true, padAuto = false, padWanted = false; // padAuto: hidden for a controller; padWanted: the player turned it back on
+function showPad(on, auto) {
+  padShown = on; padAuto = !on && !!auto; $('#pad').hidden = !on; $('#mPad').setAttribute('aria-pressed', String(on));
   if (!on) releaseAll();
+}
+// A controller connected or in use hides the touch controller, so it doesn't cover the game (Controls in the app
+// can turn this off). Every sign counts: one could be missed (a message sent before this page was ready, or this
+// page made again after Android closed it to free memory), and with two controllers it must still go.
+function autoHidePad(why) {
+  if (settings().padAutoHide === false || !padShown || padWanted) return false;
+  showPad(false, true);
+  toast(why + ' Touch controls are hidden; turn them back on in the menu.');
+  return true;
 }
 
 // ---------- messages ----------
@@ -184,7 +193,7 @@ $('#menuBtn').addEventListener('click', openMenu);
 $('#ffBtn').addEventListener('click', () => setFast(!fast));
 $('#mResume').addEventListener('click', () => closeMenu());
 $('#mFast').addEventListener('click', () => setFast(!fast));
-$('#mPad').addEventListener('click', () => showPad(!padShown));
+$('#mPad').addEventListener('click', () => { const on = !padShown; showPad(on); padWanted = on; });
 $('#mReset').addEventListener('click', () => { B.action('reset'); closeMenu(); });
 $('#mQuit').addEventListener('click', () => { closeMenu(true); showPad(false); B.action('quit'); });
 $('#mQuitNo').addEventListener('click', () => { closeMenu(true); showPad(false); B.action('quit-nosave'); });
@@ -310,19 +319,25 @@ window.osEvent = (e) => {
   else if (e.type === 'back') { if (su) closeSetup(false); else if (menuOpen) closeMenu(); else openMenu(); }
   else if (e.type === 'pads') {
     padList = e.list || [];
-    if (e.joined) toast(`${e.joined.name || 'Controller'} is player ${e.joined.player}`);
-    else if (e.left) toast(`Player ${e.left.player}’s controller disconnected`);
+    if (e.joined) {
+      padWanted = false; // a new controller: hide the touch controls again
+      const who = `${e.joined.name || 'Controller'} is player ${e.joined.player}.`;
+      if (!autoHidePad(who)) toast(who.slice(0, -1));
+    } else if (e.left) {
+      if (!padList.length && padAuto) { showPad(true); toast('Controller disconnected. Touch controls are back.'); }
+      else toast(`Player ${e.left.player}’s controller disconnected`);
+    } else if (padList.length) autoHidePad('Controller in use.'); // the list on arrival (this page made again) or after a swap
     if (menuOpen) renderPads();
   }
+  else if (e.type === 'padconnected') { padWanted = false; autoHidePad(`${e.name || 'Controller'} connected.`); }
   else if (e.type === 'ai') {
     if (e.on === false) { aiOn = false; store.set(AI_KEY, false); if (e.why === 'joined') toast('A controller joined as player 2, so the computer stopped playing'); if (menuOpen) renderPads(); }
   }
   else if (e.type === 'padkey') suKey(e);
   else if (e.type === 'slots') { if (menuOpen) renderSlots(); }
-  else if (e.type === 'pad') {
-    if (settings().padAutoHide !== false && padShown) { showPad(false); toast('Controller connected. Touch controls are hidden; turn them back on in the menu.'); }
-  }
+  else if (e.type === 'pad') autoHidePad('Controller connected.');
 };
+if (info.controllers > 0) autoHidePad(info.controllers > 1 ? `${info.controllers} controllers connected.` : 'Controller connected.');
 sendPadSettings(); // before the first button press
 if (info.loaded) initPlayers();
 if (info.failed) showError(info.error || 'Something went wrong.');

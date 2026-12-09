@@ -952,6 +952,18 @@ public class SaLinkOsActivity extends Activity {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
             || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
     }
+    /** a game controller plugged in or paired (not the phone's own buttons, not a virtual device) */
+    private static boolean isController(InputDevice d) {
+        if (d == null || d.isVirtual()) return false;
+        if (Build.VERSION.SDK_INT >= 29 && !d.isExternal()) return false;
+        int s = d.getSources();
+        return (s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    }
+    private static int controllersConnected() {
+        int n = 0;
+        for (int id : InputDevice.getDeviceIds()) if (isController(InputDevice.getDevice(id))) n++;
+        return n;
+    }
     private static String modelOf(InputDevice d) {
         int v = d.getVendorId(), p = d.getProductId();
         return v != 0 || p != 0 ? String.format(java.util.Locale.ROOT, "%04x:%04x", v, p) : String.valueOf(d.getName());
@@ -1025,7 +1037,11 @@ public class SaLinkOsActivity extends Activity {
         android.hardware.input.InputManager im = (android.hardware.input.InputManager) getSystemService(INPUT_SERVICE);
         if (im == null) return;
         padListener = new android.hardware.input.InputManager.InputDeviceListener() {
-            @Override public void onInputDeviceAdded(int id) { }
+            @Override public void onInputDeviceAdded(int id) {
+                // a controller connected: the page hides the touch controls now, before its first button press
+                InputDevice d = InputDevice.getDevice(id);
+                if (isController(d)) event("{\"type\":\"padconnected\",\"name\":" + JSONObject.quote(String.valueOf(d.getName())) + "}");
+            }
             @Override public void onInputDeviceChanged(int id) { }
             @Override public void onInputDeviceRemoved(int id) {
                 synchronized (padLock) {
@@ -1275,6 +1291,7 @@ public class SaLinkOsActivity extends Activity {
                 o.put("aspect", loaded ? SaLinkOsNative.nativeAspect() : 0);
                 o.put("hasAuto", stateFile("auto").exists());
                 o.put("needsFiles", awaitingFiles);
+                o.put("controllers", controllersConnected());
                 o.put("graphics", graphicsMode);
                 o.put("level", graphicsLevel);
                 o.put("gpu", gpu);

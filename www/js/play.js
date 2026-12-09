@@ -130,7 +130,10 @@ function useOurControls() {
 }
 const aiKey = () => 'ai:' + (game ? game.id : con.id);
 function padEvent(type, d) {
-  if (type === 'joined') toast(`${d.name} is player ${d.player}`);
+  // every controller that joins hides the touch buttons again (the browser's own "connected" can be missed)
+  if (type === 'joined' && settings().padAutoHide !== false && !editing && !$('#padwrap').hidden) {
+    autoHidden = true; applyPadVisibility(); toast(`${d.name} is player ${d.player}. Touch controls hidden; tap Pad to bring them back.`);
+  } else if (type === 'joined') toast(`${d.name} is player ${d.player}`);
   else if (type === 'left') toast(`Player ${d.player}’s ${d.name.toLowerCase()} disconnected`);
   else if (type === 'twin') toast(`${d.name} is the same controller as player ${d.of}, seen twice (Steam does this), so it's ignored`);
   else if (type === 'ai-off') { store.set(aiKey(), false); toast('A controller joined as player 2, so the computer stopped playing'); }
