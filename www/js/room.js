@@ -4,7 +4,8 @@
 //
 // The consoles, TVs and cartridges are SA LINK STATION's own designs for each era. A cartridge's label
 // shows the game's cover, downloaded once from the libretro-thumbnails collection by the game's file name
-// and kept on this device; none are included in the app.
+// and kept on this device; none are included in the app. A game that is in no collection (a home-made one)
+// gets its cover from a picture the user adds themselves, named like the game's file (home.js, setCover).
 (function (G) {
 'use strict';
 const S = G.SALINK;
@@ -291,5 +292,13 @@ S.room = {
   has: (c) => !!(c && SCENES[c.id]),
   mount(root, c, list, opts) { if (S.room.cur) S.room.cur.destroy(); S.room.cur = new Room(root, c, list, opts); return S.room.cur; },
   coverFor: (g, c) => (SCENES[c.id] ? coverFor(g, SCENES[c.id]) : Promise.resolve(null)),
+  // the user's own picture for a game: kept on this device where a downloaded cover would be, and found first
+  async setCover(g, url) {
+    if (!g || typeof url !== 'string' || !url.startsWith('data:image/')) return false;
+    await S.DB.put('saves', url, 'cover:' + g.id);
+    memo.set('cover:' + g.id, Promise.resolve(url));
+    g._cover = undefined; // the shelf loads it again
+    return true;
+  },
 };
 })(typeof window !== 'undefined' ? window : globalThis);

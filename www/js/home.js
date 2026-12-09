@@ -685,7 +685,27 @@ $('#sysfolder').addEventListener('change', () => { const l = Array.from($('#sysf
 const SHEET = /\.(cue|gdi|m3u|ccd)$/i, TRACK = /\.(bin|img|iso|raw|wav|ogg|sub|mds|mdf|ape|flac)$/i;
 const cleanTitle = (n) => n.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s*[\[(][^\])]*[\])]/g, '').replace(/\s+/g, ' ').trim() || n;
 const extOf = (n) => (n.split('.').pop() || '').toLowerCase();
+// a picture named like a game's file is that game's cover: for games that are in no cover collection
+const PIC = /\.(png|jpe?g|webp|gif)$/i;
+const loose = (n) => String(n || '').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_\s]+/g, ' ').trim().toLowerCase();
+async function pictureUrl(f) {
+  let raw = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(f); });
+  if (typeof raw !== 'string' || !raw.startsWith('data:')) return '';
+  const ext = extOf(f.name);
+  raw = raw.replace(/^data:[^;,]*/, 'data:image/' + (ext === 'jpg' ? 'jpeg' : ext)); // some pickers give no type
+  if (f.size <= 400 * 1024) return raw;
+  try { // a big photo: 900 pixels is plenty for a cartridge label
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = raw; });
+    const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.88);
+  } catch (e) { return raw; }
+}
 async function addGames(list, fromFolder, c = current) {
+  const pics = c.ext.some((x) => PIC.test('.' + x)) ? [] : list.filter((f) => PIC.test(f.name));
+  if (pics.length) list = list.filter((f) => !pics.includes(f));
   const dirOf = (f) => (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
   const used = new Set(), groups = [];
   // disc games: a cue/gdi/m3u sheet travels with the track files next to it, packed into one archive
@@ -728,8 +748,16 @@ async function addGames(list, fromFolder, c = current) {
   } catch (e) {
     toast('Couldn’t add that file. ' + (e && e.message ? e.message : ''));
   }
+  let covered = null, stray = null;
+  for (const p of pics) {
+    const want = loose(p.name), g = games.find((x) => x.console === c.id && (loose(x.name) === want || loose(x.title) === want));
+    if (!g) { stray = p; continue; }
+    try { if (S.room && await S.room.setCover(g, await pictureUrl(p))) covered = g; } catch (e) { /* not a picture after all */ }
+  }
   refreshAll();
-  if (added.length === 1) toast(`Added ${added[0].title}`);
+  if (covered && !added.length) toast(`${covered.title} has its cover`);
+  else if (stray && !added.length && !fromFolder) toast(`No ${c.name} game is named like ${stray.name}. Name the picture like the game's file.`);
+  else if (added.length === 1) toast(`Added ${added[0].title}`);
   else if (added.length) toast(`Added ${added.length} games to ${c.name}`);
   else if (fromFolder) toast(`No ${c.name} games in that folder. It takes ${c.ext.map((x) => '.' + x).join(', ')} files.`);
 }
@@ -737,7 +765,7 @@ $('#addBtn').addEventListener('click', () => {
   if (fromStorage(current)) { addExternal(current); return; } // the game stays in the phone's storage
   const i = $('#file'); i.value = '';
   // Android's file picker greys out game files it doesn't recognise, so it gets no filter there
-  i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z';
+  i.accept = (BUILD.platform === 'android' || /Android/i.test(navigator.userAgent)) ? '' : current.ext.map((x) => '.' + x).join(',') + ',.zip,.7z,.png,.jpg,.jpeg,.webp';
   i.click();
 });
 $('#addFolderBtn').addEventListener('click', () => { const i = $('#folder'); i.value = ''; i.click(); });

@@ -54,7 +54,7 @@ Buttons follow where they sit. On a SNES-style console the PlayStation buttons d
 
 ## Game room
 
-Picking the NES or SNES opens a game room: an SA LINK console of that era next to a TV, and your games as cartridges on a shelf. Swipe through them, then tap a cartridge or **Insert and play**: it goes into the console, the TV warms up and the view zooms into the screen. A cartridge's label shows the game's cover and the TV shows its title screen, pixel-sharp, both downloaded once from the free [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection by the game's file name and kept on your device (turn this off in **Style**). None come with the app.
+Picking the NES or SNES opens a game room: an SA LINK console of that era next to a TV, and your games as cartridges on a shelf. Swipe through them, then tap a cartridge or **Insert and play**: it goes into the console, the TV warms up and the view zooms into the screen. A cartridge's label shows the game's cover and the TV shows its title screen, pixel-sharp, both downloaded once from the free [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection by the game's file name and kept on your device (turn this off in **Style**). None come with the app. A game that is in no collection, such as one you made yourself, gets its cover from your own picture: add a picture named like the game's file (`My Game.png` for `My Game.nes`) with **Add games**; it stays on your device.
 
 ## Your saves
 
